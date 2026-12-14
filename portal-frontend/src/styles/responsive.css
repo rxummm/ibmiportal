@@ -1,0 +1,27 @@
+/* ============================================================
+   响应式断点（与 ibmirestapi/web、ibmiops 前端保持一致）
+   ============================================================ */
+
+@media (min-width: 1920px) {
+  .el-table { --el-table-padding: 6px 0; }
+  .el-input__inner { width: 100%; }
+}
+
+@media (max-width: 1439px) {
+  .header-server { display: none; }
+  .app-layout .app-main { padding: 8px; }
+}
+
+@media (max-width: 1200px) {
+  .app-layout .app-aside { width: 64px !important; }
+  .brand span { display: none; }
+  .header-user-name { display: none; }
+}
+
+@media (max-width: 768px) {
+  .app-layout .app-aside { display: none !important; }
+  .app-layout .app-header { padding: 0 8px; }
+  .el-dialog { width: 95% !important; }
+  .el-form-item { margin-bottom: 12px; }
+  .breadcrumb { display: none; }
+}

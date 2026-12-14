@@ -1,0 +1,389 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { Bell } from '@element-plus/icons-vue'
+import {
+  fetchNotifications,
+  fetchUnreadCount,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from '../api/notifications'
+import { formatDateTime } from '../utils/format'
+
+const router = useRouter()
+const { t, locale } = useI18n()
+
+const PAGE_SIZE = 10
+
+const panelVisible = ref(false)
+const unreadCount = ref(0)
+
+const items = ref([])
+const page = ref(0)
+const total = ref(0)
+const loading = ref(false)
+const loadingMore = ref(false)
+const hasLoaded = ref(false)
+const error = ref(false)
+const markingAll = ref(false)
+
+const hasMore = computed(() => items.value.length < total.value)
+const hasUnread = computed(
+  () => unreadCount.value > 0 || items.value.some((item) => !item.read),
+)
+
+/* 后端列名可能是大写、下划线或驼峰，统一做大小写/下划线无关匹配。 */
+function field(row, ...names) {
+  if (!row || typeof row !== 'object') return undefined
+  const keys = Object.keys(row)
+  for (const name of names) {
+    if (row[name] !== undefined && row[name] !== null) return row[name]
+    const target = name.replace(/_/g, '').toUpperCase()
+    const key = keys.find((item) => item.replace(/_/g, '').toUpperCase() === target)
+    if (key !== undefined && row[key] !== undefined && row[key] !== null) return row[key]
+  }
+  return undefined
+}
+
+/* READ_FLAG 可能是 0/1、Y/N、true/false 或 READ/UNREAD。 */
+function isReadFlag(value) {
+  if (value === true || value === 1) return true
+  if (value === false || value === 0 || value === null || value === undefined) return false
+  const text = String(value).trim().toUpperCase()
+  return ['1', 'Y', 'YES', 'TRUE', 'READ', 'R'].includes(text)
+}
+
+function normalizeItem(raw) {
+  return {
+    id: field(raw, 'ID'),
+    title: String(field(raw, 'TITLE') ?? ''),
+    content: String(field(raw, 'CONTENT') ?? ''),
+    link: String(field(raw, 'LINK') ?? ''),
+    createdAt: field(raw, 'CREATED_AT', 'CREATEDAT') ?? '',
+    read: isReadFlag(field(raw, 'READ_FLAG', 'READ')),
+  }
+}
+
+function formatTime(value) {
+  return formatDateTime(value, locale.value)
+}
+
+async function loadUnreadCount() {
+  try {
+    unreadCount.value = await fetchUnreadCount()
+  } catch {
+    // 顶栏计数失败保持原值，不打扰用户。
+  }
+}
+
+async function loadList(reset = false) {
+  if (!reset && (loadingMore.value || !hasMore.value)) return
+
+  if (reset) {
+    loading.value = true
+    hasLoaded.value = false
+    items.value = []
+    page.value = 0
+    total.value = 0
+  } else {
+    loadingMore.value = true
+  }
+  error.value = false
+
+  try {
+    const nextPage = reset ? 0 : page.value + 1
+    const data = await fetchNotifications({ page: nextPage, size: PAGE_SIZE })
+    const rows = Array.isArray(data.content)
+      ? data.content
+      : Array.isArray(data.CONTENT)
+        ? data.CONTENT
+        : Array.isArray(data.items)
+          ? data.items
+          : []
+    const normalized = rows.map(normalizeItem)
+    items.value = reset ? normalized : [...items.value, ...normalized]
+    page.value = nextPage
+    const totalValue = Number(field(data, 'totalElements', 'TOTAL_ELEMENTS', 'total'))
+    total.value = Number.isFinite(totalValue) ? totalValue : items.value.length
+  } catch {
+    error.value = true
+  } finally {
+    loading.value = false
+    loadingMore.value = false
+    hasLoaded.value = true
+  }
+}
+
+function handlePanelShow() {
+  loadList(true)
+}
+
+function loadMore() {
+  loadList(false)
+}
+
+function isInternalLink(link) {
+  return link.startsWith('/') && !link.startsWith('//')
+}
+
+async function handleItemClick(item) {
+  if (!item.read && item.id !== undefined && item.id !== null) {
+    try {
+      await markNotificationRead(item.id)
+      item.read = true
+      await loadUnreadCount()
+    } catch {
+      // 全局拦截器已提示，保留未读状态。
+    }
+  }
+  if (isInternalLink(item.link)) {
+    panelVisible.value = false
+    router.push(item.link)
+  }
+}
+
+async function handleMarkAll() {
+  if (markingAll.value || !hasUnread.value) return
+  markingAll.value = true
+  try {
+    await markAllNotificationsRead()
+    items.value = items.value.map((item) => ({ ...item, read: true }))
+    await loadUnreadCount()
+  } catch {
+    // 全局拦截器已提示。
+  } finally {
+    markingAll.value = false
+  }
+}
+
+onMounted(loadUnreadCount)
+</script>
+
+<template>
+  <el-popover
+    v-model:visible="panelVisible"
+    trigger="click"
+    placement="bottom-end"
+    :width="360"
+    popper-class="notification-popper"
+    @show="handlePanelShow"
+  >
+    <template #reference>
+      <button
+        type="button"
+        class="header-action-btn notification-trigger"
+        :aria-label="t('notification.bell')"
+      >
+        <el-badge
+          :value="unreadCount"
+          :max="99"
+          :hidden="unreadCount <= 0"
+          class="notification-badge"
+        >
+          <el-icon :size="16"><Bell /></el-icon>
+        </el-badge>
+      </button>
+    </template>
+
+    <div class="notification-panel">
+      <div class="notification-header">
+        <span class="notification-heading">{{ t('notification.title') }}</span>
+        <el-button
+          text
+          size="small"
+          :disabled="!hasUnread"
+          :loading="markingAll"
+          @click="handleMarkAll"
+        >
+          {{ t('notification.markAllRead') }}
+        </el-button>
+      </div>
+
+      <el-scrollbar max-height="360px">
+        <div v-loading="loading" class="notification-list">
+          <template v-if="items.length">
+            <button
+              v-for="(item, index) in items"
+              :key="`${item.id ?? 'row'}-${index}`"
+              type="button"
+              class="notification-item"
+              :class="{ 'is-unread': !item.read }"
+              @click="handleItemClick(item)"
+            >
+              <span
+                class="notification-dot"
+                role="img"
+                :aria-label="item.read ? t('notification.read') : t('notification.unread')"
+              />
+              <span class="notification-body">
+                <span class="notification-item-title">{{ item.title }}</span>
+                <span v-if="item.content" class="notification-item-content">
+                  {{ item.content }}
+                </span>
+                <span v-if="item.createdAt" class="notification-item-time">
+                  {{ formatTime(item.createdAt) }}
+                </span>
+              </span>
+            </button>
+          </template>
+
+          <div v-else-if="!loading && hasLoaded" class="notification-empty">
+            <el-empty
+              :image-size="64"
+              :description="error ? t('notification.loadFailed') : t('notification.empty')"
+            >
+              <el-button v-if="error" size="small" @click="loadList(true)">
+                {{ t('common.reload') }}
+              </el-button>
+            </el-empty>
+          </div>
+        </div>
+      </el-scrollbar>
+
+      <div v-if="items.length" class="notification-footer">
+        <el-button v-if="hasMore" text size="small" :loading="loadingMore" @click="loadMore">
+          {{ t('notification.loadMore') }}
+        </el-button>
+        <span v-else class="notification-total">
+          {{ t('notification.total', { total }) }}
+        </span>
+      </div>
+    </div>
+  </el-popover>
+</template>
+
+<style scoped>
+.notification-trigger {
+  position: relative;
+}
+
+.notification-badge {
+  display: inline-flex;
+  line-height: 1;
+}
+
+.notification-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.notification-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.notification-heading {
+  font-size: var(--app-font-md);
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.notification-list {
+  min-height: 120px;
+}
+
+.notification-item {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--app-border-light);
+  background: var(--app-card-bg);
+  color: var(--app-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.notification-item:hover {
+  background: var(--app-hover-bg);
+}
+
+.notification-item.is-unread {
+  background: var(--app-primary-soft);
+}
+
+.notification-item.is-unread:hover {
+  background: color-mix(in srgb, var(--rx-primary) 18%, transparent);
+}
+
+.notification-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: var(--app-radius-pill);
+  background: transparent;
+}
+
+.notification-item.is-unread .notification-dot {
+  background: var(--app-primary);
+}
+
+.notification-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notification-item-title {
+  font-size: var(--app-font-sm);
+  font-weight: 600;
+  color: var(--app-text);
+  overflow-wrap: anywhere;
+}
+
+.notification-item:not(.is-unread) .notification-item-title {
+  font-weight: 400;
+  color: var(--app-text-secondary);
+}
+
+.notification-item-content {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--app-font-xs);
+  line-height: 1.5;
+  color: var(--app-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.notification-item-time {
+  font-size: var(--app-font-xs);
+  color: var(--app-text-muted);
+}
+
+.notification-empty {
+  padding: 8px 0;
+}
+
+.notification-footer {
+  padding: 6px 14px;
+  border-top: 1px solid var(--app-border);
+  text-align: center;
+}
+
+.notification-total {
+  font-size: var(--app-font-xs);
+  color: var(--app-text-muted);
+}
+</style>
+
+<style>
+/* 弹出层内容自带边距，这里去掉 popover 默认内边距以支持通栏头部/底栏。 */
+.el-popover.notification-popper {
+  max-width: calc(100vw - 24px);
+  padding: 0;
+}
+</style>

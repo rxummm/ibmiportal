@@ -1,0 +1,148 @@
+import { watch } from 'vue'
+import { createRouter, createWebHistory } from 'vue-router'
+import { useSessionStore } from '../stores/session'
+import { useMenuStore } from '../stores/menu'
+import { i18n } from '../i18n'
+
+const routes = [
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('../views/LoginView.vue'),
+    meta: { titleKey: 'menu.login', hideTags: true, icon: 'User' },
+  },
+  {
+    path: '/',
+    component: () => import('../layouts/PortalLayout.vue'),
+    meta: { requiresAuth: true },
+    children: [
+      {
+        path: '',
+        name: 'home',
+        component: () => import('../views/HomeView.vue'),
+        meta: { titleKey: 'menu.home', affix: true, icon: 'HomeFilled' },
+      },
+      {
+        path: 'data',
+        name: 'dataView',
+        component: () => import('../views/DataView.vue'),
+        meta: { titleKey: 'menu.data', menuPath: '/data', cached: true, icon: 'DataLine' },
+      },
+      {
+        path: 'query',
+        name: 'query',
+        component: () => import('../views/QueryView.vue'),
+        meta: { titleKey: 'menu.query', menuPath: '/query', cached: true, icon: 'Search' },
+      },
+      {
+        path: 'orders',
+        name: 'orders',
+        component: () => import('../views/OrdersView.vue'),
+        meta: { titleKey: 'menu.orders', menuPath: '/orders', cached: true, icon: 'Tickets' },
+      },
+      {
+        path: 'customers',
+        name: 'customers',
+        component: () => import('../views/CustomersView.vue'),
+        meta: {
+          titleKey: 'menu.customers',
+          menuPath: '/customers',
+          cached: true,
+          icon: 'User',
+        },
+      },
+      {
+        path: 'calendar',
+        name: 'calendar',
+        component: () => import('../views/CalendarView.vue'),
+        meta: { titleKey: 'menu.calendar', menuPath: '/calendar', cached: true, icon: 'Calendar' },
+      },
+      {
+        path: 'password',
+        name: 'password',
+        component: () => import('../views/PasswordView.vue'),
+        meta: { titleKey: 'menu.password', cached: true, icon: 'Key' },
+      },
+      {
+        path: 'access',
+        name: 'access',
+        component: () => import('../views/AccessView.vue'),
+        meta: { titleKey: 'menu.access', cached: true, icon: 'Lock' },
+      },
+      {
+        path: '403',
+        name: 'forbidden',
+        component: () => import('../views/ForbiddenView.vue'),
+        meta: { titleKey: 'menu.forbidden', hideTags: true, icon: 'WarningFilled' },
+      },
+      {
+        path: '500',
+        name: 'server-error',
+        component: () => import('../views/ServerErrorView.vue'),
+        meta: { titleKey: 'menu.serverError', hideTags: true, icon: 'CircleCloseFilled' },
+      },
+      {
+        path: ':pathMatch(.*)*',
+        name: 'not-found',
+        component: () => import('../views/NotFoundView.vue'),
+        meta: { titleKey: 'menu.notFound', hideTags: true, icon: 'QuestionFilled' },
+      },
+    ],
+  },
+  // 未登录时直接显示 404；已登录时转到门户布局内的 404（带面包屑和标签栏）
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found-public',
+    component: () => import('../views/NotFoundView.vue'),
+    meta: { titleKey: 'menu.notFound', hideTags: true, icon: 'QuestionFilled' },
+    beforeEnter: () => (useSessionStore().isAuthenticated ? { path: '/not-found' } : true),
+  },
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+})
+
+/**
+ * 登录守卫：
+ * - 首次进入任意页面先探测 Cookie 会话（刷新后也能恢复）。
+ * - 需要登录的页面未登录时跳 /login，并带上 redirect。
+ * - 已登录用户访问 /login 时回首页。
+ * - 菜单权限：路由声明 menuPath 时，只有该菜单为 level=2（可用）才放行，
+ *   否则跳 /403。/login、/403、首页、改密等公共页不受影响。
+ */
+router.beforeEach(async (to) => {
+  const session = useSessionStore()
+  if (!session.ready) await session.bootstrap()
+
+  if (to.meta.requiresAuth && !session.isAuthenticated) {
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
+
+  if (to.name === 'login' && session.isAuthenticated) {
+    return { path: '/' }
+  }
+
+  if (to.meta.menuPath && session.isAuthenticated) {
+    const menu = useMenuStore()
+    // 菜单尚未加载（接口失败）时不拦截，由页面级兜底和接口 403 处理。
+    if (menu.loaded && !menu.isUsable(to.meta.menuPath)) {
+      return { name: 'forbidden' }
+    }
+  }
+
+  return true
+})
+
+/** 浏览器标题：路由跳转时更新，切换语言时也重新计算。 */
+function updateTitle(route) {
+  const appName = i18n.global.t('common.appName')
+  const page = route.meta?.titleKey ? i18n.global.t(route.meta.titleKey) : ''
+  document.title = page ? `${page} - ${appName}` : appName
+}
+
+router.afterEach((to) => updateTitle(to))
+watch(i18n.global.locale, () => updateTitle(router.currentRoute.value))
+
+export default router

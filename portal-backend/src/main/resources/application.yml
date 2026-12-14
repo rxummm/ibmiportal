@@ -1,0 +1,18 @@
+server:
+  port: 8082
+
+ibmi:
+  api:
+    # IBM i REST API base URL. Override with IBMI_API_BASE_URL.
+    base-url: http://localhost:8080
+
+portal:
+  cookie:
+    # Session cookie that holds the user JWT. Override with PORTAL_COOKIE_NAME.
+    name: PORTAL_TOKEN
+    # Set to true in production (HTTPS only). Override with PORTAL_COOKIE_SECURE.
+    secure: false
+  cors:
+    # Development frontend origin. Override with PORTAL_CORS_ALLOWED_ORIGINS (comma separated).
+    allowed-origins:
+      - http://localhost:5175
