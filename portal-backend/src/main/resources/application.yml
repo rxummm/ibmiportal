@@ -10,8 +10,18 @@ portal:
   cookie:
     # Session cookie that holds the user JWT. Override with PORTAL_COOKIE_NAME.
     name: PORTAL_TOKEN
-    # Set to true in production (HTTPS only). Override with PORTAL_COOKIE_SECURE.
+    # MUST be true in production (HTTPS). false is only for local HTTP development.
+    # Override with PORTAL_COOKIE_SECURE.
     secure: false
+  session:
+    # Renew the session JWT when less than this much lifetime remains.
+    # Override with PORTAL_SESSION_RENEW_THRESHOLD (e.g. 10m, 300s).
+    renew-threshold: 10m
+  # Origins allowed to send state-changing (non GET/HEAD) /portal requests.
+  # Checked against Origin, or Referer when Origin is missing. Keep in sync with
+  # portal.cors.allowed-origins. Override with PORTAL_ALLOWED_ORIGINS.
+  allowed-origins:
+    - http://localhost:5175
   cors:
     # Development frontend origin. Override with PORTAL_CORS_ALLOWED_ORIGINS (comma separated).
     allowed-origins:

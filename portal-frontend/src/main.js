@@ -10,6 +10,7 @@ import { i18n } from './i18n'
 // 主题模块加载即应用（明暗 + 主题色），登录页也能保持上次选择
 import './composables/useTheme'
 import { configureHttp } from './api/http'
+import { permission } from './directives/permission'
 import { useSessionStore } from './stores/session'
 import { useTagsStore } from './stores/tags'
 import './styles/index.css'
@@ -21,6 +22,7 @@ app.use(pinia)
 app.use(router)
 app.use(i18n)
 app.use(ElementPlus)
+app.directive('permission', permission)
 
 // 会话失效（401）时清理本地状态并回到登录页。
 // 通过注入回调让 api/http.js 不直接依赖 store / router，避免循环引用。

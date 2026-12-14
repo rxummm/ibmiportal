@@ -16,7 +16,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.client.RestTemplate;
 
 import javax.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Base64;
 
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -173,6 +178,65 @@ class PortalBackendTest {
     }
 
     @Test
+    void nearExpiryTokenIsRenewedAndCookieIsRewritten() throws Exception {
+        String oldToken = jwt("jti-old", Instant.now().getEpochSecond() + 60);
+
+        upstream.expect(requestTo("http://localhost:8080/api/v1/user/auth/refresh"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + oldToken))
+                .andRespond(withSuccess(
+                        "{\"accessToken\":\"token-new\",\"expiresIn\":1800}",
+                        MediaType.APPLICATION_JSON));
+        upstream.expect(requestTo("http://localhost:8080/api/v1/user/auth/me"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + oldToken))
+                .andRespond(withSuccess("{\"code\":\"OK\",\"data\":{\"username\":\"USER1\"}}",
+                        MediaType.APPLICATION_JSON));
+
+        mockMvc.perform(get("/portal/session/me").cookie(new Cookie("PORTAL_TOKEN", oldToken)))
+                .andExpect(status().isOk())
+                .andExpect(cookie().value("PORTAL_TOKEN", "token-new"))
+                .andExpect(cookie().maxAge("PORTAL_TOKEN", 1800))
+                .andExpect(cookie().httpOnly("PORTAL_TOKEN", true))
+                .andExpect(cookie().path("PORTAL_TOKEN", "/"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string(HttpHeaders.SET_COOKIE,
+                                allOf(containsString("SameSite=Lax"), containsString("Max-Age=1800"))));
+    }
+
+    @Test
+    void rejectedRenewalClearsCookieAndReturnsUnauthorized() throws Exception {
+        String oldToken = jwt("jti-rejected", Instant.now().getEpochSecond() + 60);
+
+        upstream.expect(requestTo("http://localhost:8080/api/v1/user/auth/refresh"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + oldToken))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":\"UNAUTHORIZED\",\"message\":\"Token cannot be refreshed\"}"));
+
+        mockMvc.perform(get("/portal/session/me").cookie(new Cookie("PORTAL_TOKEN", oldToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(cookie().value("PORTAL_TOKEN", ""))
+                .andExpect(cookie().maxAge("PORTAL_TOKEN", 0))
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void tokenWithEnoughLifetimeIsNotRenewed() throws Exception {
+        String token = jwt("jti-fresh", Instant.now().getEpochSecond() + 1800);
+
+        upstream.expect(requestTo("http://localhost:8080/api/v1/user/auth/me"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andRespond(withSuccess("{\"code\":\"OK\"}", MediaType.APPLICATION_JSON));
+
+        mockMvc.perform(get("/portal/session/me").cookie(new Cookie("PORTAL_TOKEN", token)))
+                .andExpect(status().isOk())
+                .andExpect(cookie().doesNotExist("PORTAL_TOKEN"));
+    }
+
+    @Test
     void serversArePublic() throws Exception {
         upstream.expect(requestTo("http://localhost:8080/api/v1/admin/auth/servers"))
                 .andExpect(method(HttpMethod.GET))
@@ -183,5 +247,16 @@ class PortalBackendTest {
         mockMvc.perform(get("/portal/servers"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].serverId").value("US400CND"));
+    }
+
+    private String jwt(String jti, long exp) {
+        String header = base64Url("{\"alg\":\"none\",\"typ\":\"JWT\"}");
+        String payload = base64Url("{\"jti\":\"" + jti + "\",\"exp\":" + exp + ",\"sub\":\"USER1\"}");
+        return header + "." + payload + ".";
+    }
+
+    private String base64Url(String value) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(value.getBytes(StandardCharsets.UTF_8));
     }
 }

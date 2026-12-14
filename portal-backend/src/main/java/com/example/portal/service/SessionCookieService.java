@@ -20,9 +20,11 @@ import java.time.Duration;
 public class SessionCookieService {
 
     private final PortalProperties properties;
+    private final TokenRevocationService tokenRevocationService;
 
-    public SessionCookieService(PortalProperties properties) {
+    public SessionCookieService(PortalProperties properties, TokenRevocationService tokenRevocationService) {
         this.properties = properties;
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     public void writeToken(HttpServletResponse response, String token, long maxAgeSeconds) {
@@ -51,10 +53,21 @@ public class SessionCookieService {
 
     public String requireToken(HttpServletRequest request) {
         String token = readToken(request);
-        if (token == null) {
+        if (token == null || tokenRevocationService.isRevoked(token)) {
             throw new UnauthorizedException();
         }
         return token;
+    }
+
+    /**
+     * Adds the current cookie's JWT to the revocation list, so a copied cookie
+     * stops working before its natural expiry.
+     */
+    public void revoke(HttpServletRequest request) {
+        String token = readToken(request);
+        if (token != null) {
+            tokenRevocationService.revoke(token);
+        }
     }
 
     private ResponseCookie build(String value, Duration maxAge) {

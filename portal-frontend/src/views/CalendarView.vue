@@ -46,6 +46,8 @@ const today = new Date()
 
 const unavailable = computed(() => menu.loaded && !menu.hasPath(MENU_PATH))
 const locked = computed(() => menu.loaded && menu.levelOf(MENU_PATH) === MENU_LEVEL.LOCKED)
+// 事件备注的写权限；同步按钮由 v-permission="'calendar.sync'" 控制。
+const canEditEvent = computed(() => session.permissions.includes('calendar.event'))
 
 const unauthorized = ref(false)
 const noCapability = ref(false)
@@ -265,7 +267,7 @@ function dayTypeTagType(type) {
 }
 
 function openEventDialog(cell) {
-  if (!cell?.inMonth) return
+  if (!cell?.inMonth || !canEditEvent.value) return
   eventForm.date = cell.key
   eventForm.note = eventMap.value.get(cell.key) || ''
   eventError.value = ''
@@ -474,7 +476,7 @@ async function handleSync() {
             </el-config-provider>
             <h3 class="calendar-title">{{ monthTitle }}</h3>
           </div>
-          <el-button type="primary" @click="openSyncDialog">
+          <el-button v-permission="'calendar.sync'" type="primary" @click="openSyncDialog">
             <el-icon><Upload /></el-icon>
             <span>{{ t('calendar.syncButton') }}</span>
           </el-button>
@@ -555,7 +557,9 @@ async function handleSync() {
             </div>
           </div>
         </div>
-        <div class="calendar-hint calendar-muted">{{ t('calendar.eventHint') }}</div>
+        <div class="calendar-hint calendar-muted">
+          {{ canEditEvent ? t('calendar.eventHint') : t('calendar.eventForbidden') }}
+        </div>
 
         <div class="calendar-footer">
           <template v-if="monthStats.total">

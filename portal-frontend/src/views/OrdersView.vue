@@ -614,6 +614,7 @@ function formatDate(value) {
             </el-button>
 
             <el-upload
+              v-permission="'orders.import'"
               accept=".xlsx"
               :show-file-list="false"
               :disabled="importing"
@@ -626,6 +627,7 @@ function formatDate(value) {
             </el-upload>
 
             <el-button
+              v-permission="'orders.delete'"
               type="danger"
               plain
               :icon="Delete"
@@ -687,10 +689,17 @@ function formatDate(value) {
               <el-button link type="primary" :icon="View" @click="openDetail(row)">
                 {{ t('orders.detail') }}
               </el-button>
-              <el-button link type="primary" :icon="Edit" @click="openEdit(row)">
+              <el-button
+                v-permission="'orders.edit'"
+                link
+                type="primary"
+                :icon="Edit"
+                @click="openEdit(row)"
+              >
                 {{ t('orders.edit') }}
               </el-button>
               <el-button
+                v-permission="'orders.delete'"
                 link
                 type="danger"
                 :icon="Delete"

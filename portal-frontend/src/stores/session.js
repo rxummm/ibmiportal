@@ -16,7 +16,7 @@ function parseExpiry(value) {
  */
 export const useSessionStore = defineStore('session', {
   state: () => ({
-    /** { username, serverId, servers, scope, expiresAt } */
+    /** { username, serverId, servers, scope, permissions, expiresAt } */
     user: null,
     /** 是否已完成首次 /session/me 探测 */
     ready: false,
@@ -30,6 +30,8 @@ export const useSessionStore = defineStore('session', {
     serverId: (state) => state.user?.serverId || '',
     servers: (state) => state.user?.servers || [],
     scope: (state) => state.user?.scope || '',
+    /** 按钮级权限列表，如 ["orders.edit", "calendar.sync"]；旧后端无此字段时为空数组。 */
+    permissions: (state) => state.user?.permissions || [],
     expiresAt: (state) => state.user?.expiresAt || '',
   },
 

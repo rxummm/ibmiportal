@@ -56,6 +56,10 @@ public class IbmiApiClient {
         return exchange(HttpMethod.GET, base().path(API_PREFIX + "/user/auth/me"), token, null);
     }
 
+    public ResponseEntity<String> refresh(String token) {
+        return exchange(HttpMethod.POST, base().path(API_PREFIX + "/user/auth/refresh"), token, null);
+    }
+
     public ResponseEntity<String> menus(String token) {
         return exchange(HttpMethod.GET, base().path(API_PREFIX + "/user/menus"), token, null);
     }

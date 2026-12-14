@@ -70,7 +70,8 @@ public class SessionController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(HttpServletResponse response) {
+    public ResponseEntity<Void> logout(HttpServletRequest request, HttpServletResponse response) {
+        sessionCookieService.revoke(request);
         sessionCookieService.clear(response);
         return ResponseEntity.noContent().build();
     }
