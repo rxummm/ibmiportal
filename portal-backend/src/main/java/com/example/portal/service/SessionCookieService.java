@@ -31,9 +31,14 @@ public class SessionCookieService {
         this.tokenRevocationService = tokenRevocationService;
     }
 
-    public void writeToken(HttpServletResponse response, String token, long maxAgeSeconds) {
+    /**
+     * Writes the access-token cookie and returns the effective max-age, so
+     * callers can report the real expiry (for example in a response header).
+     */
+    public long writeToken(HttpServletResponse response, String token, long maxAgeSeconds) {
         long maxAge = maxAgeSeconds > 0 ? maxAgeSeconds : DEFAULT_ACCESS_MAX_AGE;
         write(response, properties.getCookie().getName(), token, maxAge, properties.getCookie().getPath());
+        return maxAge;
     }
 
     public void writeRefreshToken(HttpServletResponse response, String token, long maxAgeSeconds) {

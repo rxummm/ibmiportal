@@ -25,7 +25,7 @@ const mode = import.meta.env.MODE
 
 <template>
   <div class="page-container">
-    <el-card shadow="never" class="mb16 about-card">
+    <el-card shadow="never" class="mb-3 about-card">
       <div class="about-head">
         <span class="about-mark">i</span>
         <div>
@@ -64,8 +64,8 @@ const mode = import.meta.env.MODE
 .about-head {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 16px;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .about-mark {
@@ -95,7 +95,7 @@ const mode = import.meta.env.MODE
 }
 
 .about-meta {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .about-section {
@@ -112,7 +112,7 @@ const mode = import.meta.env.MODE
 }
 
 .about-note {
-  margin: 16px 0 0;
+  margin: 12px 0 0;
   font-size: var(--app-font-sm);
 }
 </style>

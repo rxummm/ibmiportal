@@ -146,7 +146,7 @@ onMounted(loadDashboard)
 
 <template>
   <div class="page-container">
-    <el-card shadow="never" class="mb16">
+    <el-card shadow="never" class="mb-3">
       <el-descriptions :column="2" border>
         <el-descriptions-item :label="t('portal.currentServer')">
           <el-tag type="primary" effect="plain">{{ session.serverId || '-' }}</el-tag>
@@ -178,7 +178,7 @@ onMounted(loadDashboard)
     <h3 class="section-title">{{ t('dashboard.title') }}</h3>
 
     <RxSkeleton :loading="dashboardLoading" :rows="2">
-      <el-row :gutter="12" class="mb16">
+      <el-row :gutter="12" class="mb-3">
         <el-col :xs="24" :sm="8">
           <el-card shadow="never" class="stat-card">
             <div class="stat-card__inner">
@@ -214,7 +214,7 @@ onMounted(loadDashboard)
         </el-col>
       </el-row>
 
-      <el-card shadow="never" class="mb16">
+      <el-card shadow="never" class="mb-3">
         <template #header>
           <div class="card-header">
             <span>{{ t('dashboard.orderStatus') }}</span>
@@ -323,7 +323,7 @@ onMounted(loadDashboard)
 .module-card {
   margin-bottom: 12px;
   cursor: pointer;
-  transition: border-color 0.15s, transform 0.15s;
+  transition: border-color var(--app-transition-fast), transform var(--app-transition-fast);
 }
 
 .module-card:hover {

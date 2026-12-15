@@ -42,10 +42,6 @@ a {
   outline-offset: 2px;
 }
 
-.muted {
-  color: var(--app-text-muted);
-}
-
 /* ---- 整体布局 ---- */
 .app-layout {
   height: 100vh;
@@ -57,7 +53,7 @@ a {
   background: var(--app-sidebar-bg);
   color: var(--app-sidebar-text);
   overflow: hidden;
-  transition: width 0.2s;
+  transition: width var(--app-transition-base);
   border-right: 1px solid var(--app-border);
 }
 
@@ -82,7 +78,8 @@ a {
   min-height: 0;
 }
 
-.app-menu {
+/* 双类提高特异性，压过 Element Plus 按需注入的 .el-menu 变量。 */
+.app-menu.app-menu {
   border-right: none !important;
   background: transparent !important;
   --el-menu-bg-color: transparent;
@@ -146,8 +143,8 @@ a {
   min-height: 0;
 }
 
-/* 统一卡片间距与边框 */
-.el-card {
+/* 统一卡片间距与边框。提高特异性以压过按需注入的 Element 样式。 */
+.el-card.el-card {
   border-color: var(--app-border);
   background: var(--app-card-bg);
 }
@@ -187,15 +184,8 @@ a {
   font-weight: 500;
 }
 
-.header-server {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 表格跟随主题 */
-.el-table {
+/* 表格跟随主题（双类提高特异性，压过按需注入的 Element 样式） */
+.el-table.el-table {
   --el-table-border-color: var(--app-border);
   --el-table-bg-color: var(--app-card-bg);
   --el-table-tr-bg-color: var(--app-card-bg);
@@ -203,8 +193,8 @@ a {
   --el-table-header-text-color: var(--app-text-regular);
 }
 
-/* 分页跟随主题 */
-.el-pagination {
+/* 分页跟随主题（双类提高特异性，压过按需注入的 Element 样式） */
+.el-pagination.el-pagination {
   --el-pagination-bg-color: var(--app-card-bg);
   --el-pagination-text-color: var(--app-text-regular);
   --el-pagination-button-bg-color: var(--app-tag-bg);

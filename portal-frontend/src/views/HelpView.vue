@@ -1,13 +1,23 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { Editor, Toolbar } from '@wangeditor/editor-for-vue'
-import '@wangeditor/editor/dist/css/style.css'
 import { STORAGE_KEYS } from '../constants/storageKeys'
 import { readString, writeString } from '../utils/storage'
 
 defineOptions({ name: 'help' })
+
+// wangEditor 体积较大（vendor chunk 约 800 kB）：进入帮助页后再异步加载组件与样式。
+const Editor = defineAsyncComponent(() =>
+  import('@wangeditor/editor-for-vue').then((module) => module.Editor),
+)
+const Toolbar = defineAsyncComponent(() =>
+  import('@wangeditor/editor-for-vue').then((module) => module.Toolbar),
+)
+
+onMounted(() => {
+  import('@wangeditor/editor/dist/css/style.css')
+})
 
 const { t } = useI18n()
 
@@ -44,7 +54,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-container">
-    <el-card shadow="never" class="mb16">
+    <el-card shadow="never" class="mb-3">
       <template #header>
         <div class="card-header">
           <span>{{ t('help.editorTitle') }}</span>

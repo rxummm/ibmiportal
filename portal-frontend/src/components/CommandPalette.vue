@@ -236,7 +236,7 @@ defineExpose({ open, close, toggle })
     v-model="visible"
     :show-close="false"
     :title="t('commandPalette.title')"
-    width="560px"
+    width="min(640px, 92vw)"
     class="command-palette"
     append-to-body
     @closed="keyword = ''"

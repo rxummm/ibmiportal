@@ -15,4 +15,5 @@ export const STORAGE_KEYS = {
   savedFilters: 'ibmiportal-saved-filters',
   calendarEventMeta: 'ibmiportal-calendar-event-meta',
   formDraftPrefix: 'ibmiportal-form-draft',
+  sessionSync: 'ibmiportal-session-sync',
 } as const

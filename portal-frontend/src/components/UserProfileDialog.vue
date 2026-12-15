@@ -54,8 +54,8 @@ function levelTagType(item: MenuNode): string {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="t('profile.title')" width="620px" append-to-body>
-    <el-descriptions :column="2" border class="mb16">
+  <el-dialog v-model="visible" :title="t('profile.title')" width="640px" append-to-body>
+    <el-descriptions :column="2" border class="mb-3">
       <el-descriptions-item :label="t('profile.username')">
         {{ session.username || '-' }}
       </el-descriptions-item>

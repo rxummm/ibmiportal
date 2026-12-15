@@ -19,7 +19,7 @@ public class WebConfig implements WebMvcConfigurer {
                 .allowedOrigins(properties.getCors().getAllowedOrigins().toArray(new String[0]))
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
-                .exposedHeaders(TraceFilter.HEADER)
+                .exposedHeaders(TraceFilter.HEADER, SessionRenewalFilter.HEADER_EXPIRES_IN)
                 .allowCredentials(true)
                 .maxAge(3600);
     }

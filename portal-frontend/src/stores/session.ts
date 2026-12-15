@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { defineStore } from 'pinia'
 import { fetchMe, login as loginApi, logout as logoutApi } from '../api/portal'
 import type { LoginPayload, LoginResponse } from '../api/portal'
@@ -72,16 +73,32 @@ export const useSessionStore = defineStore('session', {
       }
     },
 
-    async loadMe(): Promise<SessionUser | undefined> {
-      const me = await fetchMe()
+    async loadMe(config: AxiosRequestConfig = {}): Promise<SessionUser | undefined> {
+      const me = await fetchMe(config)
       if (me) {
-        this.user = {
+        const merged = {
           ...(this.user || {}),
           ...me,
           servers: Array.isArray(me.servers) ? me.servers : this.servers,
+        } as SessionUser
+        // /me 反映的是发起请求时所用 token 的过期时间；若 BFF 已通过
+        // X-Session-Expires-In 写入续期后的时间，不能被响应体里的旧值覆盖。
+        if (parseExpiry(this.expiresAt) > parseExpiry(me.expiresAt)) {
+          merged.expiresAt = this.expiresAt
         }
+        this.user = merged
       }
       return me
+    },
+
+    /** 会话续期：用 BFF 返回的新有效期（秒）刷新过期时间。 */
+    applyExpiresIn(expiresInSeconds: number): void {
+      const seconds = Number(expiresInSeconds)
+      if (!this.user || !Number.isFinite(seconds) || seconds <= 0) return
+      this.user = {
+        ...this.user,
+        expiresAt: new Date(Date.now() + seconds * 1000).toISOString(),
+      }
     },
 
     async loadMenus(): Promise<void> {

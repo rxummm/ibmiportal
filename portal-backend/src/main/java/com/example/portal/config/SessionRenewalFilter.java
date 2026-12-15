@@ -44,6 +44,9 @@ public class SessionRenewalFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(SessionRenewalFilter.class);
     private static final long DEFAULT_REFRESH_TTL_SECONDS = 604800;
 
+    /** Reported to the browser after a successful renewal so it can reset its countdown. */
+    public static final String HEADER_EXPIRES_IN = "X-Session-Expires-In";
+
     private final PortalProperties properties;
     private final SessionCookieService sessionCookieService;
     private final IbmiApiClient ibmiApiClient;
@@ -126,7 +129,9 @@ public class SessionRenewalFilter extends OncePerRequestFilter {
         if (upstream.getStatusCode().is2xxSuccessful()) {
             LoginResponse renewed = parse(upstream.getBody());
             if (renewed != null && StringUtils.hasText(renewed.getAccessToken())) {
-                sessionCookieService.writeToken(response, renewed.getAccessToken(), renewed.getExpiresIn());
+                long expiresIn = sessionCookieService.writeToken(
+                        response, renewed.getAccessToken(), renewed.getExpiresIn());
+                response.setHeader(HEADER_EXPIRES_IN, Long.toString(expiresIn));
                 if (StringUtils.hasText(renewed.getRefreshToken())) {
                     long refreshTtl = renewed.getRefreshExpiresIn() > 0
                             ? renewed.getRefreshExpiresIn() : DEFAULT_REFRESH_TTL_SECONDS;

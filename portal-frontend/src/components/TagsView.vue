@@ -52,9 +52,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { CircleClose, Close, Refresh, Remove } from '@element-plus/icons-vue'
+import NProgress from 'nprogress'
 import { useTagsStore } from '../stores/tags'
 import type { TagView } from '../stores/tags'
 import { useMenuStore } from '../stores/menu'
+import { useTimeout } from '../composables/useTimeout'
 import MenuIcon from './MenuIcon.vue'
 
 const route = useRoute()
@@ -66,13 +68,27 @@ const { t, te } = useI18n()
 /* ---------------- 刷新闪烁反馈 ---------------- */
 const tagsWrapperRef = ref<HTMLElement | null>(null)
 const flashingPath = ref('')
-let flashTimer: number | null = null
+const flashTimeout = useTimeout(
+  () => {
+    flashingPath.value = ''
+  },
+  1400,
+  { immediate: false },
+)
 function flashTag(path: string): void {
   flashingPath.value = path
-  if (flashTimer) window.clearTimeout(flashTimer)
-  flashTimer = window.setTimeout(() => {
-    flashingPath.value = ''
-  }, 1400)
+  flashTimeout.start()
+}
+
+/**
+ * 原地刷新当前标签：路由不变不会触发导航，手动跑一次进度条，
+ * 等视图按新的 refreshKey 重建后结束，给用户一个明确的反馈。
+ */
+function refreshTag(view: Pick<TagView, 'path'>): void {
+  NProgress.start()
+  flashTag(view.path)
+  tagsStore.refreshView(view)
+  nextTick(() => NProgress.done())
 }
 
 /* ---------------- 右键菜单 ---------------- */
@@ -105,8 +121,7 @@ function addTag(): void {
 
 function handleTagClick(tag: TagView): void {
   if (isActive(tag.path)) {
-    flashTag(tag.path)
-    tagsStore.refreshView(tag)
+    refreshTag(tag)
   } else {
     router.push(tag.path)
   }
@@ -143,13 +158,11 @@ function handleClickOutside(event: MouseEvent): void {
 }
 
 function refreshSelectedTag(path: string): void {
-  flashTag(path)
-  tagsStore.refreshView({ path })
+  refreshTag({ path })
 }
 
 function refreshSelected(): void {
-  flashTag(selectedTag.value.path)
-  tagsStore.refreshView(selectedTag.value)
+  refreshTag(selectedTag.value)
   ElMessage.success(t('tags.refreshDone'))
   closeContextMenu()
 }
@@ -243,7 +256,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleClickOutside)
-  if (flashTimer) window.clearTimeout(flashTimer)
 })
 </script>
 
@@ -320,7 +332,7 @@ onBeforeUnmount(() => {
   font-size: var(--app-font-xs);
   border-radius: var(--app-radius-pill);
   color: inherit;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--app-transition-fast), color var(--app-transition-fast);
 }
 
 /* 关闭按钮 hover 用危险色实底 + 高对比前景，明暗模式都清晰可读。 */

@@ -7,6 +7,8 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+// Node 24 原生支持 TS 类型剥离；这份清单是后端会下发的动态 key 的唯一来源。
+import { BACKEND_MENU_KEYS } from '../src/constants/backendMenuKeys.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 const locales = ['zh-CN', 'en-US']
@@ -41,10 +43,18 @@ for (const file of walk(path.join(root, 'src'))) {
   }
 }
 
+// 后端 MENU.TITLE_KEY 等动态 key：源码里没有 t('...')，但运行时会被翻译。
+const backendKeys = new Set(BACKEND_MENU_KEYS)
+
 const missing = []
 for (const key of keys) {
   for (const locale of locales) {
     if (get(messages[locale], key) === undefined) missing.push(`${locale}: ${key}`)
+  }
+}
+for (const key of backendKeys) {
+  for (const locale of locales) {
+    if (get(messages[locale], key) === undefined) missing.push(`${locale}: ${key}（后端下发）`)
   }
 }
 
@@ -64,8 +74,10 @@ function flatten(object, prefix = '', out = []) {
 }
 
 const zhKeys = flatten(messages['zh-CN'])
-const unused = zhKeys.filter((key) => !keys.has(key))
-console.log(`i18n OK：${keys.size} 个静态引用 key 在两个语言包中均存在`)
+const unused = zhKeys.filter((key) => !keys.has(key) && !backendKeys.has(key))
+console.log(
+  `i18n OK：${keys.size} 个静态引用 key + ${backendKeys.size} 个后端下发 key 在两个语言包中均存在`,
+)
 if (unused.length) {
   console.log(`提示：${unused.length} 个 key 未被静态引用（可能由动态 key 使用，仅为提示）：`)
   for (const key of unused.slice(0, 20)) console.log(`  - ${key}`)

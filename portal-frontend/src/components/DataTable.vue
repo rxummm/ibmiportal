@@ -2,6 +2,7 @@
 import { computed, ref, useSlots } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppPagination from './AppPagination.vue'
+import RxSkeleton from './RxSkeleton.vue'
 import TableDensitySelect from './TableDensitySelect.vue'
 import { useTablePreferences } from '../composables/useTablePreferences'
 
@@ -93,7 +94,10 @@ defineExpose({ clearSelection })
   <el-card shadow="never" class="data-table">
     <template v-if="hasHeader" #header>
       <div class="card-header">
-        <span v-if="title" class="data-table__title">{{ title }}</span>
+        <div class="data-table__heading">
+          <span v-if="title" class="data-table__title">{{ title }}</span>
+          <slot name="title-extra" />
+        </div>
         <div class="header-actions">
           <TableDensitySelect v-if="showDensity" v-model="density" />
           <slot name="actions" />
@@ -105,46 +109,49 @@ defineExpose({ clearSelection })
       <slot name="toolbar" />
     </div>
 
-    <el-table
-      ref="tableRef"
-      v-loading="loading"
-      :data="data"
-      :size="density"
-      border
-      stripe
-      class="table-wrapper"
-      @header-dragend="handleHeaderDragend"
-      @selection-change="handleSelectionChange"
-    >
-      <el-table-column v-if="selectable" type="selection" width="44" />
-      <el-table-column
-        v-for="column in columns"
-        :key="column.key"
-        :prop="column.key"
-        :label="column.label"
-        :width="columnWidth(column.key, column.width)"
-        :min-width="columnMinWidth(column)"
-        :align="column.align"
-        :show-overflow-tooltip="column.showOverflowTooltip ?? true"
+    <!-- 首次加载用骨架屏；翻页 / 刷新保留表格自带的 loading 遮罩。 -->
+    <RxSkeleton :loading="loading && !data.length" :rows="6">
+      <el-table
+        ref="tableRef"
+        v-loading="loading"
+        :data="data"
+        :size="density"
+        border
+        stripe
+        class="table-wrapper"
+        @header-dragend="handleHeaderDragend"
+        @selection-change="handleSelectionChange"
       >
-        <template #default="{ row, $index }">
-          <slot
-            :name="`cell-${column.key}`"
-            :row="row"
-            :value="row[column.key]"
-            :index="$index"
-          >
-            {{ row[column.key] ?? '' }}
+        <el-table-column v-if="selectable" type="selection" width="44" />
+        <el-table-column
+          v-for="column in columns"
+          :key="column.key"
+          :prop="column.key"
+          :label="column.label"
+          :width="columnWidth(column.key, column.width)"
+          :min-width="columnMinWidth(column)"
+          :align="column.align"
+          :show-overflow-tooltip="column.showOverflowTooltip ?? true"
+        >
+          <template #default="{ row, $index }">
+            <slot
+              :name="`cell-${column.key}`"
+              :row="row"
+              :value="row[column.key]"
+              :index="$index"
+            >
+              {{ row[column.key] ?? '' }}
+            </slot>
+          </template>
+        </el-table-column>
+
+        <template #empty>
+          <slot name="empty">
+            <el-empty :description="t('table.empty')" :image-size="64" />
           </slot>
         </template>
-      </el-table-column>
-
-      <template #empty>
-        <slot name="empty">
-          <el-empty :description="t('table.empty')" :image-size="64" />
-        </slot>
-      </template>
-    </el-table>
+      </el-table>
+    </RxSkeleton>
 
     <div v-if="paginated" class="data-table__footer">
       <AppPagination
@@ -168,6 +175,14 @@ defineExpose({ clearSelection })
   font-size: var(--app-font-md);
   font-weight: 600;
   color: var(--app-text);
+}
+
+/* 标题 + 标题旁的提示图标，保持左对齐。 */
+.data-table__heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 /* 没有标题时操作区仍然靠右。 */

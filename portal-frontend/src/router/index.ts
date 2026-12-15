@@ -1,9 +1,14 @@
 import { watch } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router'
+import NProgress from 'nprogress'
+import 'nprogress/nprogress.css'
 import { useSessionStore } from '../stores/session'
 import { useMenuStore } from '../stores/menu'
 import { i18n } from '../i18n'
+
+// 顶部路由进度条：不要转圈，只保留进度条本身。
+NProgress.configure({ showSpinner: false })
 
 /** 路由 meta 的类型扩展：标题、菜单、缓存、标签等页面声明。 */
 declare module 'vue-router' {
@@ -90,6 +95,18 @@ const routes: RouteRecordRaw[] = [
         component: () => import('../views/MonitorView.vue'),
         meta: { titleKey: 'menu.monitor', cached: true, icon: 'Monitor' },
       },
+      {
+        path: 'help',
+        name: 'help',
+        component: () => import('../views/HelpView.vue'),
+        meta: { titleKey: 'menu.help', cached: true, icon: 'QuestionFilled' },
+      },
+      {
+        path: 'about',
+        name: 'about',
+        component: () => import('../views/AboutView.vue'),
+        meta: { titleKey: 'menu.about', cached: true, icon: 'InfoFilled' },
+      },
     ],
   },
   // 公共页面：无需登录，统一使用 PublicLayout。
@@ -99,18 +116,6 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../layouts/PublicLayout.vue'),
     meta: { public: true },
     children: [
-      {
-        path: 'help',
-        name: 'help',
-        component: () => import('../views/HelpView.vue'),
-        meta: { titleKey: 'menu.help', icon: 'QuestionFilled' },
-      },
-      {
-        path: 'about',
-        name: 'about',
-        component: () => import('../views/AboutView.vue'),
-        meta: { titleKey: 'menu.about', icon: 'InfoFilled' },
-      },
       {
         path: '403',
         name: 'forbidden',
@@ -149,6 +154,8 @@ const router = createRouter({
  *   否则跳 /403。/login、/403、首页、改密等公共页不受影响。
  */
 router.beforeEach(async (to) => {
+  // 重定向会再次进入守卫：已在运行时不再重复 start，避免进度条被重置。
+  if (!NProgress.isStarted()) NProgress.start()
   const session = useSessionStore()
   if ((to.meta.requiresAuth || to.name === 'login') && !session.ready) {
     await session.bootstrap()
@@ -180,7 +187,12 @@ function updateTitle(route: RouteLocationNormalized): void {
   document.title = page ? `${page} - ${appName}` : appName
 }
 
-router.afterEach((to) => updateTitle(to))
+router.afterEach((to) => {
+  NProgress.done()
+  updateTitle(to)
+})
+// 守卫抛错或组件加载失败时也结束进度条，避免卡在半路。
+router.onError(() => NProgress.done())
 watch(i18n.global.locale, () => updateTitle(router.currentRoute.value))
 
 export default router

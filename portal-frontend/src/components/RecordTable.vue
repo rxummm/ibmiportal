@@ -1,16 +1,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Search } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { CopyDocument, Search } from '@element-plus/icons-vue'
 import TableDensitySelect from './TableDensitySelect.vue'
+import PageSizeSelect from './PageSizeSelect.vue'
+import EmptyState from './EmptyState.vue'
+import RxSkeleton from './RxSkeleton.vue'
 import { useTablePreferences } from '../composables/useTablePreferences'
+import { useTimeout } from '../composables/useTimeout'
+import { copyText } from '../utils/clipboard'
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../constants/pagination'
 
 // 实体分页表格：列可由调用方显式声明，也可由第一条记录动态推导；
 // 表头优先用 i18n（<namespace>.<field>），单元格可用 #cell-<field> 插槽自定义。
 
-/** 表格行：后端字段动态，单元格值类型不固定。 */
-type TableRow = Record<string, any>
+/** 表格行：后端字段动态，单元格值类型不固定，统一按 unknown 收窄。 */
+type TableRow = Record<string, unknown>
+
+/** 查询条件：只做透传，具体字段由调用方的加载器解释。 */
+type TableFilters = Record<string, unknown>
 
 /** 显式列声明。 */
 interface ColumnInput {
@@ -48,14 +57,14 @@ interface LoadMoreResult {
 type LoadFn = (
   page: number,
   size: number,
-  filters: Record<string, any>,
+  filters: TableFilters,
   options: { signal: AbortSignal },
 ) => Promise<LoadResult>
 
 type LoadMoreFn = (
   afterOrderId: string,
   size: number,
-  filters: Record<string, any>,
+  filters: TableFilters,
   options: { signal: AbortSignal },
 ) => Promise<LoadMoreResult>
 
@@ -80,7 +89,7 @@ const props = withDefaults(
     /** 受控每页条数；提供后改页大小通过 update:size 回传 */
     size?: number | null
     /** 首次加载使用的筛选条件（例如从 URL 恢复） */
-    initialFilters?: Record<string, any> | null
+    initialFilters?: TableFilters | null
     /** 外部快速筛选词：传入时隐藏内部输入框（输入框放在父级工具栏） */
     filterTerm?: string | null
     /** 列宽 / 行密度持久化的表格标识；提供后显示行密度切换 */
@@ -107,6 +116,7 @@ const emit = defineEmits<{
   'update:page': [page: number]
   'update:size': [size: number]
   'filtered-count': [payload: { shown: number; total: number }]
+  'row-dblclick': [row: TableRow]
 }>()
 
 const { t, te } = useI18n()
@@ -118,9 +128,7 @@ const total = ref(0)
 const page = ref(props.page ?? 0)
 const size = ref(props.size ?? props.pageSize)
 // 当前生效的查询条件：翻页 / 改每页条数时继续沿用，只有 search() 才会替换。
-const activeFilters = ref<Record<string, any>>(
-  props.initialFilters ? { ...props.initialFilters } : {},
-)
+const activeFilters = ref<TableFilters>(props.initialFilters ? { ...props.initialFilters } : {})
 // 加载更多模式的游标状态：nextCursor 为空表示还没有下一页。
 const hasMore = ref(false)
 const nextCursor = ref('')
@@ -131,13 +139,17 @@ const quickTerm = ref('')
 const DEBOUNCE_MS = 300
 const rawTerm = computed(() => (props.filterTerm === null ? quickTerm.value : props.filterTerm))
 const debouncedTerm = ref(rawTerm.value ?? '')
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
+const pendingTerm = ref('')
+const applyTerm = useTimeout(
+  () => {
+    debouncedTerm.value = pendingTerm.value
+  },
+  DEBOUNCE_MS,
+  { immediate: false },
+)
 watch(rawTerm, (value) => {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => {
-    debouncedTerm.value = value ?? ''
-    debounceTimer = null
-  }, DEBOUNCE_MS)
+  pendingTerm.value = value ?? ''
+  applyTerm.start()
 })
 
 const effectiveTerm = computed(() => debouncedTerm.value)
@@ -270,7 +282,7 @@ async function reload(): Promise<void> {
 }
 
 /** 应用新的筛选条件并从指定页重新查询（切换筛选时重置游标）。 */
-function search(filters: Record<string, any> = {}, targetPage = 0): Promise<void> {
+function search(filters: TableFilters = {}, targetPage = 0): Promise<void> {
   activeFilters.value = { ...filters }
   page.value = targetPage
   emit('update:page', page.value)
@@ -342,6 +354,22 @@ function handleSelectionChange(rows: TableRow[]): void {
   emit('selection-change', rows)
 }
 
+/** 双击整行：由页面决定打开详情 / 编辑。 */
+function handleRowDblclick(row: TableRow): void {
+  emit('row-dblclick', row)
+}
+
+/** 只有标量值才提供复制按钮，避免把对象 / 操作列复制成 [object Object]。 */
+function canCopy(value: unknown): boolean {
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+}
+
+async function copyCell(value: unknown): Promise<void> {
+  const copied = await copyText(value)
+  if (copied) ElMessage.success(t('table.copied'))
+  else ElMessage.warning(t('table.copyFailed'))
+}
+
 /** 供批量操作完成后主动清空勾选。 */
 function clearSelection(): void {
   tableRef.value?.clearSelection()
@@ -359,7 +387,6 @@ onMounted(reload)
 
 onBeforeUnmount(() => {
   requestController?.abort()
-  if (debounceTimer) clearTimeout(debounceTimer)
 })
 </script>
 
@@ -371,12 +398,15 @@ onBeforeUnmount(() => {
       :title="t('table.loadFailed')"
       show-icon
       :closable="false"
-      class="mb16"
+      class="mb-3"
     >
       <el-button link type="primary" @click="reload">{{ t('common.reload') }}</el-button>
     </el-alert>
 
-    <div v-if="tableId || (quickFilter && filterTerm === null && records.length)" class="table-toolbar">
+    <div
+      v-if="tableId || (quickFilter && filterTerm === null && records.length)"
+      class="table-toolbar"
+    >
       <el-input
         v-if="quickFilter && filterTerm === null && records.length"
         v-model="quickTerm"
@@ -395,60 +425,75 @@ onBeforeUnmount(() => {
       <TableDensitySelect v-if="tableId" v-model="density" class="table-toolbar__density" />
     </div>
 
-    <el-table
-      ref="tableRef"
-      v-loading="loading"
-      :data="visibleRecords"
-      :size="density"
-      border
-      stripe
-      class="table-wrapper"
-      @header-dragend="handleHeaderDragend"
-      @selection-change="handleSelectionChange"
-    >
-      <el-table-column v-if="selectable" type="selection" width="44" />
-      <el-table-column
-        v-for="column in columns"
-        :key="column.key"
-        :prop="column.key"
-        :label="column.label"
-        :width="columnWidth(column.key, column.width)"
-        :min-width="columnMinWidth(column)"
-        :align="column.align"
-        :show-overflow-tooltip="column.showOverflowTooltip"
+    <!-- 首次加载展示骨架屏；后续翻页继续用表格自带的 loading 遮罩。 -->
+    <RxSkeleton :loading="loading && !records.length" :rows="6">
+      <el-table
+        ref="tableRef"
+        v-loading="loading"
+        :data="visibleRecords"
+        :size="density"
+        :max-height="'var(--app-table-max-height)'"
+        border
+        stripe
+        class="table-wrapper"
+        @header-dragend="handleHeaderDragend"
+        @selection-change="handleSelectionChange"
+        @row-dblclick="handleRowDblclick"
       >
-        <template #default="{ row }">
-          <slot :name="`cell-${column.key}`" :row="row" :value="row[column.key]">
-            {{ row[column.key] }}
+        <el-table-column v-if="selectable" type="selection" width="44" />
+        <el-table-column
+          v-for="column in columns"
+          :key="column.key"
+          :prop="column.key"
+          :label="column.label"
+          :width="columnWidth(column.key, column.width)"
+          :min-width="columnMinWidth(column)"
+          :align="column.align"
+          :show-overflow-tooltip="column.showOverflowTooltip"
+        >
+          <template #default="{ row }">
+            <span class="cell-copyable">
+              <slot :name="`cell-${column.key}`" :row="row" :value="row[column.key]">
+                {{ row[column.key] }}
+              </slot>
+              <button
+                v-if="canCopy(row[column.key])"
+                type="button"
+                class="cell-copy"
+                :aria-label="`${t('table.copyCell')} ${column.label}`"
+                :title="t('table.copyCell')"
+                @click.stop="copyCell(row[column.key])"
+              >
+                <el-icon :size="12"><CopyDocument /></el-icon>
+              </button>
+            </span>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <slot name="empty">
+            <EmptyState :description="t('table.empty')" />
           </slot>
         </template>
-      </el-table-column>
-      <template #empty>
-        <slot name="empty">
-          <el-empty :description="t('table.empty')" :image-size="64" />
-        </slot>
-      </template>
-    </el-table>
+      </el-table>
+    </RxSkeleton>
 
     <div class="table-footer">
-      <el-pagination
-        v-if="mode === 'pagination'"
-        background
-        layout="total, sizes, prev, pager, next"
-        :total="total"
-        :page-size="size"
-        :page-sizes="PAGE_SIZES"
-        :current-page="page + 1"
-        @current-change="handlePageChange"
-        @size-change="handleSizeChange"
-      />
-      <el-button
-        v-else
-        plain
-        :loading="loadingMore"
-        :disabled="!hasMore"
-        @click="appendMore"
-      >
+      <template v-if="mode === 'pagination'">
+        <PageSizeSelect
+          :model-value="size"
+          :page-sizes="PAGE_SIZES"
+          @update:model-value="handleSizeChange"
+        />
+        <el-pagination
+          background
+          layout="total, prev, pager, next"
+          :total="total"
+          :page-size="size"
+          :current-page="page + 1"
+          @current-change="handlePageChange"
+        />
+      </template>
+      <el-button v-else plain :loading="loadingMore" :disabled="!hasMore" @click="appendMore">
         {{ t('table.loadMore') }}
       </el-button>
     </div>
@@ -482,15 +527,54 @@ onBeforeUnmount(() => {
   margin-left: auto;
 }
 
-.quick-filter-summary {
-  margin-bottom: 8px;
-  color: var(--app-text-muted);
-  font-size: var(--app-font-xs);
-}
-
 .table-footer {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
+}
+
+/* 单元格内容 + 悬停时出现的复制按钮。 */
+.cell-copyable {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cell-copy {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--app-radius-sm);
+  background: none;
+  color: var(--app-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--app-transition-fast),
+    background var(--app-transition-fast),
+    color var(--app-transition-fast);
+}
+
+.cell-copyable:hover .cell-copy,
+.cell-copy:focus-visible {
+  opacity: 1;
+}
+
+.cell-copy:hover {
+  background: var(--app-hover-bg);
+  color: var(--app-primary);
+}
+
+@media (hover: none) {
+  .cell-copy {
+    opacity: 0.6;
+  }
 }
 </style>

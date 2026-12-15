@@ -13,7 +13,8 @@ import prettier from 'eslint-config-prettier'
  * - 浏览器代码与 Node 脚本分别声明全局变量。
  */
 export default [
-  { ignores: ['dist/**', 'node_modules/**', 'coverage/**'] },
+  // src/types/api.d.ts 由 openapi-typescript 生成（npm run gen:api），禁止手改。
+  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'src/types/api.d.ts'] },
 
   js.configs.recommended,
   ...pluginVue.configs['flat/essential'],

@@ -20,7 +20,9 @@
     "backToHome": "返回首页",
     "noPermission": "无权限访问该页面",
     "loginAgain": "重新登录",
-    "close": "关闭"
+    "close": "关闭",
+    "skipToContent": "跳到主内容",
+    "backToTop": "回到顶部"
   },
   "header": {
     "home": "首页",
@@ -47,6 +49,11 @@
     "logoutTitle": "退出登录",
     "logoutConfirm": "退出后需要重新登录，确定退出吗？",
     "sessionRemaining": "会话剩余 {time}",
+    "sessionExpiringTitle": "会话即将过期",
+    "sessionExpiringMessage": "会话即将过期，是否继续使用？",
+    "sessionContinue": "继续使用",
+    "sessionLogout": "退出登录",
+    "sessionExpiredTitle": "会话已过期",
     "sessionExpired": "会话已过期，请重新登录"
   },
   "commandPalette": {
@@ -114,6 +121,7 @@
     "serverHint": "选择要登录的服务器",
     "usernameHint": "IBM i 用户 profile",
     "passwordHint": "不会保存",
+    "capsLockOn": "大写锁定已开启，密码区分大小写。",
     "fetchServersFailed": "无法获取服务器列表，请确认后端服务已启动后重试。"
   },
   "server": {
@@ -160,7 +168,17 @@
     "density": "行密度",
     "densityCompact": "紧凑",
     "densityDefault": "默认",
-    "densityComfortable": "宽松"
+    "densityComfortable": "宽松",
+    "pageSize": "每页条数",
+    "pageSizeOption": "{size} 条/页",
+    "copyCell": "复制单元格内容",
+    "copied": "已复制",
+    "copyFailed": "复制失败",
+    "rowDetail": "行详情"
+  },
+  "network": {
+    "offline": "网络已断开，部分功能可能不可用",
+    "restored": "网络已恢复"
   },
   "savedFilters": {
     "title": "保存的筛选",
@@ -197,7 +215,13 @@
     "amountRangeInvalid": "金额下限不能大于上限",
     "totalRecords": "共 {total} 条",
     "pageAmount": "本页金额合计",
-    "action": "操作",
+    "actions": "操作",
+    "action": {
+      "edit": "编辑订单",
+      "delete": "删除订单",
+      "export": "导出订单",
+      "import": "导入订单"
+    },
     "detail": "详情",
     "detailTitle": "订单详情",
     "edit": "编辑",
@@ -268,6 +292,10 @@
     "createdAt": "创建时间"
   },
   "calendar": {
+    "action": {
+      "sync": "同步日历",
+      "event": "编辑事件"
+    },
     "unavailable": "日历功能不可用",
     "unavailableHint": "当前服务器未提供日历能力。",
     "unauthorized": "需要授权",
@@ -437,7 +465,9 @@
     "loadFailed": "加载通知失败",
     "total": "共 {total} 条",
     "unread": "未读",
-    "read": "已读"
+    "read": "已读",
+    "enableDesktop": "开启桌面通知",
+    "desktopEnabled": "桌面通知已开启"
   },
   "dashboard": {
     "title": "数据概览",

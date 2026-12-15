@@ -3,6 +3,7 @@ import vue from '@vitejs/plugin-vue'
 import AutoImport from 'unplugin-auto-import/vite'
 import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
+import { visualizer } from 'rollup-plugin-visualizer'
 
 /**
  * 把 node_modules 里的第三方依赖拆成稳定的 vendor chunk：
@@ -39,6 +40,10 @@ export default defineConfig({
     // Element Plus 按需引入：模板里的 el-* 组件与 v-loading 指令自动导入。
     AutoImport({ dts: false, resolvers: [ElementPlusResolver()] }),
     Components({ dts: false, resolvers: [ElementPlusResolver()] }),
+    // ANALYZE=1（npm run analyze）时额外生成包体可视化报告，正常构建不受影响。
+    ...(process.env.ANALYZE
+      ? [visualizer({ filename: 'dist/stats.html', gzipSize: true, open: false })]
+      : []),
   ],
   server: {
     port: 5175,

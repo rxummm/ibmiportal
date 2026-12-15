@@ -10,6 +10,7 @@ import { useSessionStore } from '../stores/session'
 import { fetchLibraries, fetchTables } from '../api/data'
 import { useSavedFilters } from '../composables/useSavedFilters'
 import type { SavedFilterView } from '../composables/useSavedFilters'
+import EmptyState from '../components/EmptyState.vue'
 import QueryBar from '../components/QueryBar.vue'
 import SavedFilterBar from '../components/SavedFilterBar.vue'
 import TableDataPanel from '../components/TableDataPanel.vue'
@@ -171,10 +172,12 @@ async function handleLibraryChange(value: string) {
   await loadTables(value)
 }
 
+// 下拉属于“选择即生效”的条件：选定表后立即查询并回到第 1 页。
 function handleTableChange() {
   submitted.value = false
   page.value = 0
   quickTerm.value = ''
+  if (library.value && table.value) runQuery()
 }
 
 function runQuery() {
@@ -271,7 +274,7 @@ onActivated(syncUrl)
         @update:page="page = $event"
         @update:size="size = $event"
       />
-      <el-empty v-else :description="t('query.selectTableHint')" :image-size="64" />
+      <EmptyState v-else :description="t('query.selectTableHint')" />
     </el-card>
   </div>
 </template>

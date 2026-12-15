@@ -155,7 +155,10 @@ function clear(): void {
   background: none;
   color: var(--app-text-regular);
   cursor: pointer;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  transition:
+    background var(--app-transition-fast),
+    color var(--app-transition-fast),
+    border-color var(--app-transition-fast);
 }
 
 .icon-picker__item:hover {

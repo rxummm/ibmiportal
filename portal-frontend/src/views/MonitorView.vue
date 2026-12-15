@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Refresh } from '@element-plus/icons-vue'
 import { useSessionStore } from '../stores/session'
 import { useMenuStore } from '../stores/menu'
 import {
@@ -18,6 +17,7 @@ import { DAY_TYPE, endOfMonth, startOfMonth, toDateKey } from '../utils/calendar
 import { formatDateTime } from '../utils/format'
 import { chartAxisColor, chartPalette, chartTextColor } from '../utils/chart'
 import EChart from '../components/EChart.vue'
+import RxSkeleton from '../components/RxSkeleton.vue'
 
 defineOptions({ name: 'monitor' })
 
@@ -233,44 +233,39 @@ onMounted(refreshAll)
 
 <template>
   <div class="page-container">
-    <div class="toolbar monitor-toolbar">
-      <el-button :icon="Refresh" @click="refreshAll">{{ t('monitor.refresh') }}</el-button>
-    </div>
-
     <el-row :gutter="12">
       <el-col :xs="24" :lg="12">
-        <el-card v-loading="systemLoading" shadow="never" class="mb16">
+        <el-card shadow="never" class="mb-3">
           <template #header>
             <span>{{ t('monitor.system.title') }}</span>
           </template>
-          <el-alert
-            v-if="systemError"
-            type="warning"
-            :closable="false"
-            show-icon
-            :title="t('monitor.system.unavailable')"
-          >
-            <template #default>{{ t('monitor.system.unavailableHint') }}</template>
-          </el-alert>
-          <el-descriptions v-else-if="systemEntries.length" :column="1" border>
-            <el-descriptions-item
-              v-for="[key, value] in systemEntries"
-              :key="key"
-              :label="systemLabel(key)"
+          <!-- 卡片首次加载用骨架屏；已有数据时不再遮挡内容。 -->
+          <RxSkeleton :loading="systemLoading && !systemEntries.length" :rows="5">
+            <el-alert
+              v-if="systemError"
+              type="warning"
+              :closable="false"
+              show-icon
+              :title="t('monitor.system.unavailable')"
             >
-              {{ value }}
-            </el-descriptions-item>
-          </el-descriptions>
-          <el-empty
-            v-else
-            :description="t('common.empty')"
-            :image-size="48"
-          />
+              <template #default>{{ t('monitor.system.unavailableHint') }}</template>
+            </el-alert>
+            <el-descriptions v-else-if="systemEntries.length" :column="1" border>
+              <el-descriptions-item
+                v-for="[key, value] in systemEntries"
+                :key="key"
+                :label="systemLabel(key)"
+              >
+                {{ value }}
+              </el-descriptions-item>
+            </el-descriptions>
+            <el-empty v-else :description="t('common.empty')" :image-size="48" />
+          </RxSkeleton>
         </el-card>
       </el-col>
 
       <el-col :xs="24" :lg="12">
-        <el-card shadow="never" class="mb16">
+        <el-card shadow="never" class="mb-3">
           <template #header>
             <span>{{ t('monitor.resources.title') }}</span>
           </template>
@@ -316,7 +311,7 @@ onMounted(refreshAll)
 
     <el-row :gutter="12">
       <el-col :xs="24" :lg="12">
-        <el-card shadow="never" class="mb16">
+        <el-card shadow="never" class="mb-3">
           <template #header>
             <span>{{ t('monitor.totals.title') }}</span>
           </template>
@@ -339,7 +334,7 @@ onMounted(refreshAll)
       </el-col>
 
       <el-col :xs="24" :lg="12">
-        <el-card shadow="never" class="mb16">
+        <el-card shadow="never" class="mb-3">
           <template #header>
             <span>{{ t('monitor.calendar.title') }}</span>
           </template>
@@ -376,11 +371,6 @@ onMounted(refreshAll)
 </template>
 
 <style scoped>
-.monitor-toolbar {
-  justify-content: flex-end;
-  margin-bottom: 12px;
-}
-
 .monitor-metric {
   display: flex;
   align-items: baseline;

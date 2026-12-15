@@ -31,7 +31,7 @@ function toggleLocale() {
 
     <main class="public-main">
       <div class="public-content">
-        <slot />
+        <router-view />
       </div>
     </main>
   </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -9,6 +9,7 @@ import { fetchServers } from '../api/portal'
 import type { ServerOption } from '../api/portal'
 import { setLocale } from '../i18n'
 import ServerSelect from '../components/ServerSelect.vue'
+import { focusFirstError } from '../utils/form'
 
 const session = useSessionStore()
 const route = useRoute()
@@ -16,7 +17,9 @@ const router = useRouter()
 const { t, locale } = useI18n()
 
 const formRef = ref()
+const serverSelectRef = ref<{ focus: () => void } | null>(null)
 const submitting = ref(false)
+const capsLock = ref(false)
 const servers = ref<ServerOption[]>([])
 const serversLoading = ref(false)
 const serversError = ref('')
@@ -76,10 +79,18 @@ async function loadServers() {
   }
 }
 
+/** 密码框输入时提示 Caps Lock，避免大小写导致的登录失败。 */
+function syncCapsLock(event: KeyboardEvent) {
+  capsLock.value = event.getModifierState?.('CapsLock') ?? false
+}
+
 async function handleSubmit() {
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    focusFirstError(formRef.value)
+    return
+  }
 
   submitting.value = true
   try {
@@ -97,7 +108,11 @@ async function handleSubmit() {
   }
 }
 
-onMounted(loadServers)
+onMounted(() => {
+  loadServers()
+  // 首个字段自动聚焦，键盘用户打开页面即可直接输入。
+  nextTick(() => serverSelectRef.value?.focus())
+})
 </script>
 
 <template>
@@ -135,6 +150,7 @@ onMounted(loadServers)
         class="login-form"
         :model="form"
         :rules="rules"
+        :validate-on-rule-change="false"
         label-position="top"
         hide-required-asterisk
         @submit.prevent="handleSubmit"
@@ -146,6 +162,7 @@ onMounted(loadServers)
             </span>
           </template>
           <ServerSelect
+            ref="serverSelectRef"
             v-model="form.serverId"
             :options="serverOptions"
             :loading="serversLoading"
@@ -180,8 +197,14 @@ onMounted(loadServers)
             :placeholder="t('login.passwordPlaceholder')"
             autocomplete="current-password"
             :disabled="submitting"
+            @keydown="syncCapsLock"
+            @keyup="syncCapsLock"
             @keyup.enter="handleSubmit"
+            @blur="capsLock = false"
           />
+          <div v-if="capsLock" class="caps-hint" role="status">
+            {{ t('login.capsLockOn') }}
+          </div>
         </el-form-item>
 
         <el-button
@@ -215,7 +238,11 @@ onMounted(loadServers)
     radial-gradient(circle at 85% 75%, var(--app-primary-soft), transparent 38%),
     linear-gradient(var(--app-border-light) 1px, transparent 1px),
     linear-gradient(90deg, var(--app-border-light) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+  background-size:
+    100% 100%,
+    100% 100%,
+    44px 44px,
+    44px 44px;
 }
 
 .login-locale {
@@ -234,7 +261,7 @@ onMounted(loadServers)
 }
 
 .login-head {
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   text-align: center;
 }
 
@@ -254,8 +281,10 @@ onMounted(loadServers)
 .login-title {
   margin: 12px 0 6px;
   color: var(--app-text);
-  font-size: var(--app-font-hero);
+  font-size: var(--app-font-xl);
   font-weight: 700;
+  line-height: 1.35;
+  word-break: keep-all;
 }
 
 .login-subtitle {
@@ -279,6 +308,13 @@ onMounted(loadServers)
 .required {
   color: var(--el-color-danger);
   font-weight: 700;
+}
+
+.caps-hint {
+  width: 100%;
+  margin-top: 4px;
+  color: var(--app-warning);
+  font-size: var(--app-font-xs);
 }
 
 .login-submit {

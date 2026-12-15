@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 /** 服务器选项。 */
@@ -33,12 +33,17 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 
+// 登录页需要把初始焦点放在第一个字段上。
+const selectRef = ref<{ focus: () => void } | null>(null)
+defineExpose({ focus: () => selectRef.value?.focus() })
+
 const resolvedPlaceholder = computed(() => props.placeholder || t('server.selectPlaceholder'))
 const resolvedEmptyText = computed(() => props.emptyText || t('server.empty'))
 </script>
 
 <template>
   <el-select
+    ref="selectRef"
     :model-value="modelValue"
     :loading="loading"
     :disabled="disabled"

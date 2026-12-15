@@ -4,15 +4,14 @@ import { computed, ref } from 'vue'
 // 组件名与路由 name 一致，keep-alive 的 include 才能命中缓存。
 defineOptions({ name: 'customers' })
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session'
 import { MENU_LEVEL, useMenuStore } from '../stores/menu'
 import { fetchCustomers } from '../api/data'
+import ErrorResult from '../components/ErrorResult.vue'
 import RecordTable from '../components/RecordTable.vue'
 import TimeText from '../components/TimeText.vue'
 
 const { t } = useI18n()
-const router = useRouter()
 const session = useSessionStore()
 const menu = useMenuStore()
 const unauthorized = ref(false)
@@ -33,31 +32,17 @@ function load(page: number, size: number) {
 <template>
   <div class="page-container">
     <el-card shadow="never">
-      <el-result
+      <ErrorResult
         v-if="unavailable"
-        icon="warning"
-        :title="t('customers.unavailable')"
-        :sub-title="t('customers.unavailableHint')"
-      >
-        <template #extra>
-          <el-button type="primary" @click="router.push('/')">
-            {{ t('common.backToHome') }}
-          </el-button>
-        </template>
-      </el-result>
+        :code="t('customers.unavailable')"
+        :subtitle="t('customers.unavailableHint')"
+      />
 
-      <el-result
+      <ErrorResult
         v-else-if="locked || unauthorized"
-        icon="warning"
-        :title="t('customers.unauthorized')"
-        :sub-title="t('customers.unauthorizedHint')"
-      >
-        <template #extra>
-          <el-button type="primary" @click="router.push('/')">
-            {{ t('common.backToHome') }}
-          </el-button>
-        </template>
-      </el-result>
+        :code="t('customers.unauthorized')"
+        :subtitle="t('customers.unauthorizedHint')"
+      />
 
       <RecordTable v-else :load="load" label-namespace="customers">
         <template #cell-createdAt="{ value }">

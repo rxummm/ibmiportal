@@ -8,7 +8,6 @@ import {
   Brush,
   Check,
   CircleCheckFilled,
-  Clock,
   Close,
   Expand,
   Fold,
@@ -21,6 +20,7 @@ import {
   Search,
   Sunny,
   SwitchButton,
+  Top,
   User,
 } from '@element-plus/icons-vue'
 import { fetchServers } from '../api/portal'
@@ -29,6 +29,9 @@ import { useSessionStore } from '../stores/session'
 import { MENU_LEVEL, useMenuStore } from '../stores/menu'
 import { useTagsStore } from '../stores/tags'
 import { useTheme } from '../composables/useTheme'
+import { useInterval } from '../composables/useInterval'
+import { useTimeout } from '../composables/useTimeout'
+import { broadcastSessionEvent, useCrossTabSession } from '../composables/useCrossTabSession'
 import { setLocale } from '../i18n'
 import { STORAGE_KEYS } from '../constants/storageKeys'
 import { readString, writeString } from '../utils/storage'
@@ -36,6 +39,7 @@ import { formatRemaining, remainingMs } from '../utils/session'
 import CommandPalette from '../components/CommandPalette.vue'
 import MenuIcon from '../components/MenuIcon.vue'
 import MenuItem from '../components/MenuItem.vue'
+import NetworkStatusBar from '../components/NetworkStatusBar.vue'
 import NotificationCenter from '../components/NotificationCenter.vue'
 import TagsView from '../components/TagsView.vue'
 import UserProfileDialog from '../components/UserProfileDialog.vue'
@@ -48,6 +52,9 @@ const router = useRouter()
 const { t, locale } = useI18n()
 const { isDark, themeColor, themeColors, toggleTheme, setThemeColor } = useTheme()
 
+// 其他标签页登出 / 续期时同步当前页面的会话状态。
+useCrossTabSession()
+
 /* ---------------- 侧边栏折叠（持久化） ---------------- */
 const collapsed = ref(readString(STORAGE_KEYS.collapsed) === '1')
 watch(collapsed, (value) => writeString(STORAGE_KEYS.collapsed, value ? '1' : '0'))
@@ -59,9 +66,7 @@ function toggleCollapsed() {
 /* ---------------- 面包屑 / 菜单 ---------------- */
 const currentTitle = computed(() => (route.meta.titleKey ? t(route.meta.titleKey) : ''))
 // 当前面包屑图标：优先路由 meta.icon，其次后端菜单项上的 icon。
-const currentIcon = computed(
-  () => route.meta.icon || menu.findByPath(route.path)?.icon || '',
-)
+const currentIcon = computed(() => route.meta.icon || menu.findByPath(route.path)?.icon || '')
 
 function handleMenuSelect(index: string) {
   if (!index) return
@@ -130,7 +135,9 @@ function toggleLocale() {
 /* ---------------- 命令面板 ---------------- */
 const paletteRef = ref<{ open: () => void; close: () => void; toggle: () => void } | null>(null)
 // 快捷键提示按平台显示：Mac 用 ⌘K，其余用 Ctrl K。
-const shortcutLabel = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K'
+const shortcutLabel = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+  ? '⌘ K'
+  : 'Ctrl K'
 
 function openPalette() {
   paletteRef.value?.open()
@@ -159,6 +166,7 @@ async function handleLogout() {
   }
   await session.logout()
   tagsStore.clear()
+  broadcastSessionEvent({ type: 'logout' })
   router.replace({ name: 'login' })
 }
 
@@ -173,54 +181,125 @@ async function handleServerChange(serverId: string) {
       {
         type: 'warning',
         confirmButtonText: t('header.switchServerConfirm'),
-        cancelButtonText: t('common.cancel')
-      }
+        cancelButtonText: t('common.cancel'),
+      },
     )
   } catch {
     return
   }
   await session.logout()
   tagsStore.clear()
+  broadcastSessionEvent({ type: 'logout' })
   router.replace({ name: 'login', query: { server: serverId } })
 }
 
-/* ---------------- 会话倒计时 / 自动登出 ---------------- */
+/* ---------------- 会话倒计时 / 续期提示 / 自动登出 ---------------- */
+// 剩余不足 N 秒时提示续期；默认 2 分钟，可用 VITE_SESSION_WARN_SECONDS 覆盖。
+const DEFAULT_EXPIRY_WARNING_SECONDS = 120
+const configuredWarningSeconds = Number(import.meta.env.VITE_SESSION_WARN_SECONDS)
+const EXPIRY_WARNING_MS =
+  (Number.isFinite(configuredWarningSeconds) && configuredWarningSeconds > 0
+    ? configuredWarningSeconds
+    : DEFAULT_EXPIRY_WARNING_SECONDS) * 1000
 const now = ref(Date.now())
 const remaining = computed(() => remainingMs(session.expiresAt, now.value))
 const hasCountdown = computed(() => remaining.value !== null)
 const countdownText = computed(() =>
   remaining.value === null ? '' : formatRemaining(remaining.value),
 )
-const expiringSoon = computed(() => remaining.value !== null && remaining.value <= 5 * 60 * 1000)
-let countdownTimer: ReturnType<typeof setInterval> | null = null
+const expiringSoon = computed(
+  () => remaining.value !== null && remaining.value <= EXPIRY_WARNING_MS,
+)
+// keep-alive 停用 / 卸载时自动清理，重新激活后恢复。
+const countdown = useInterval(tickCountdown, 1000, { immediate: false })
 let expiredHandled = false
+let expiringPrompted = false
 
-/** 到期：清本地会话与标签，提示并回到登录页。 */
+function stopCountdown() {
+  countdown.stop()
+}
+
+/**
+ * 剩余不足阈值：询问是否继续使用。
+ * 继续 → 调 /session/me，BFF 在续期阈值内会滑动续期；
+ * 退出 → 登出并回登录页。expiringPrompted 防止每秒重复弹窗。
+ */
+async function promptRenewal() {
+  if (expiringPrompted) return
+  expiringPrompted = true
+  try {
+    await ElMessageBox.confirm(
+      t('header.sessionExpiringMessage'),
+      t('header.sessionExpiringTitle'),
+      {
+        confirmButtonText: t('header.sessionContinue'),
+        cancelButtonText: t('header.sessionLogout'),
+        type: 'warning',
+        showClose: false,
+        closeOnClickModal: false,
+        closeOnPressEscape: false,
+      },
+    )
+  } catch {
+    // 选择退出：登出并回登录页。
+    await session.logout()
+    tagsStore.clear()
+    broadcastSessionEvent({ type: 'logout' })
+    if (route.name !== 'login') {
+      await router.replace({ name: 'login' })
+    }
+    return
+  }
+
+  try {
+    // 触发 BFF 滑动续期；新过期时间由 X-Session-Expires-In 写回 store。
+    await session.loadMe()
+  } catch {
+    // 401 由 Axios 拦截器统一清理并跳转登录页。
+  }
+}
+
+/** 到期：提示后清本地会话与标签，并回到登录页。 */
 async function expireSession() {
   if (expiredHandled) return
   expiredHandled = true
-  if (countdownTimer) {
-    clearInterval(countdownTimer)
-    countdownTimer = null
-  }
-  session.clear()
-  tagsStore.clear()
-  ElMessage.warning(t('header.sessionExpired'))
-  if (route.name !== 'login') {
-    await router.replace({ name: 'login', query: { redirect: route.fullPath } })
+  stopCountdown()
+  // 关掉可能还开着的“即将过期”提示框，避免两个弹窗叠在一起。
+  ElMessageBox.close()
+  try {
+    await ElMessageBox.alert(t('header.sessionExpired'), t('header.sessionExpiredTitle'), {
+      confirmButtonText: t('common.loginAgain'),
+      type: 'warning',
+      closeOnClickModal: false,
+      closeOnPressEscape: false,
+    })
+  } finally {
+    session.clear()
+    tagsStore.clear()
+    broadcastSessionEvent({ type: 'logout' })
+    if (route.name !== 'login') {
+      await router.replace({ name: 'login', query: { redirect: route.fullPath } })
+    }
   }
 }
 
 function tickCountdown() {
   now.value = Date.now()
-  if (remaining.value === 0) expireSession()
+  if (remaining.value === null) return
+  if (remaining.value === 0) {
+    void expireSession()
+  } else if (remaining.value <= EXPIRY_WARNING_MS) {
+    void promptRenewal()
+  }
 }
 
-// 重新登录后 expiresAt 变化：重置已处理标记，继续倒计时。
+// 过期时间变化（登录 / 续期）：重置标记，继续倒计时。
 watch(
   () => session.expiresAt,
   () => {
     expiredHandled = false
+    const next = remainingMs(session.expiresAt, Date.now())
+    if (next === null || next > EXPIRY_WARNING_MS) expiringPrompted = false
     now.value = Date.now()
   },
 )
@@ -228,14 +307,18 @@ watch(
 /* ---------------- 登录成功欢迎提示 ---------------- */
 const welcomeVisible = ref(false)
 const welcomeName = ref('')
-let welcomeTimer: ReturnType<typeof setTimeout> | null = null
+const welcomeTimeout = useTimeout(
+  () => {
+    welcomeVisible.value = false
+    session.dismissWelcome()
+  },
+  3000,
+  { immediate: false },
+)
 
 function closeWelcome() {
   welcomeVisible.value = false
-  if (welcomeTimer) {
-    clearTimeout(welcomeTimer)
-    welcomeTimer = null
-  }
+  welcomeTimeout.stop()
   session.dismissWelcome()
 }
 
@@ -246,19 +329,32 @@ watch(
     if (!welcome) return
     welcomeName.value = welcome.username || session.username
     welcomeVisible.value = true
-    if (welcomeTimer) clearTimeout(welcomeTimer)
-    welcomeTimer = setTimeout(() => {
-      welcomeVisible.value = false
-      welcomeTimer = null
-      session.dismissWelcome()
-    }, 3000)
+    welcomeTimeout.start()
   },
   { immediate: true },
 )
 
+/* ---------------- 回到顶部 ---------------- */
+// 主内容区是独立滚动容器，回到顶部按钮只在滚动超过一屏时出现。
+const mainRef = ref<{ $el?: HTMLElement } | null>(null)
+const showBackTop = ref(false)
+
+function handleMainScroll(event: Event): void {
+  showBackTop.value = (event.target as HTMLElement).scrollTop > 240
+}
+
+function scrollToTop(): void {
+  const el = mainRef.value?.$el
+  if (!el) return
+  const reduceMotion =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
+}
+
 onMounted(() => {
   document.addEventListener('fullscreenchange', syncFullscreen)
-  countdownTimer = setInterval(tickCountdown, 1000)
+  countdown.start()
   tickCountdown()
   fetchServers()
     .then((list) => {
@@ -270,13 +366,13 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', syncFullscreen)
-  if (welcomeTimer) clearTimeout(welcomeTimer)
-  if (countdownTimer) clearInterval(countdownTimer)
 })
 </script>
 
 <template>
   <el-container class="app-layout">
+    <a class="skip-link" href="#main-content">{{ t('common.skipToContent') }}</a>
+
     <Transition name="welcome-slide">
       <div v-if="welcomeVisible" class="welcome-toast" role="status" aria-live="polite">
         <el-icon class="welcome-toast__icon" :size="22"><CircleCheckFilled /></el-icon>
@@ -390,6 +486,7 @@ onBeforeUnmount(() => {
             />
           </el-select>
 
+          <!-- 按需求隐藏倒计时显示；会话逻辑与到期自动登出保留，后续需要展示时恢复下面的 el-tooltip（并重新引入 Clock 图标）即可。
           <el-tooltip
             v-if="hasCountdown"
             :content="t('header.sessionRemaining', { time: countdownText })"
@@ -405,6 +502,15 @@ onBeforeUnmount(() => {
               <span>{{ countdownText }}</span>
             </span>
           </el-tooltip>
+          -->
+          <time
+            v-if="hasCountdown"
+            class="session-countdown"
+            :class="{ 'is-warning': expiringSoon }"
+            hidden
+            aria-hidden="true"
+            >{{ t('header.sessionRemaining', { time: countdownText }) }}</time
+          >
 
           <el-tooltip :content="t('header.themeColor')" placement="bottom">
             <el-dropdown trigger="click" @command="handleThemeColor">
@@ -418,10 +524,7 @@ onBeforeUnmount(() => {
                     :key="option.name"
                     :command="option.name"
                   >
-                    <span
-                      class="theme-color-dot"
-                      :class="`theme-color-dot--${option.name}`"
-                    />
+                    <span class="theme-color-dot" :class="`theme-color-dot--${option.name}`" />
                     <span :class="{ 'theme-active': themeColor === option.name }">
                       {{ t(option.labelKey) }}
                     </span>
@@ -508,7 +611,14 @@ onBeforeUnmount(() => {
 
       <TagsView />
 
-      <el-main class="app-main" role="main">
+      <el-main
+        id="main-content"
+        ref="mainRef"
+        class="app-main"
+        role="main"
+        tabindex="-1"
+        @scroll="handleMainScroll"
+      >
         <router-view v-slot="{ Component, route: currentRoute }">
           <keep-alive :include="tagsStore.cachedViews" :max="20">
             <component
@@ -517,6 +627,16 @@ onBeforeUnmount(() => {
             />
           </keep-alive>
         </router-view>
+
+        <button
+          v-show="showBackTop"
+          type="button"
+          class="back-to-top"
+          :aria-label="t('common.backToTop')"
+          @click="scrollToTop"
+        >
+          <el-icon :size="16"><Top /></el-icon>
+        </button>
       </el-main>
     </el-container>
   </el-container>
@@ -529,12 +649,47 @@ onBeforeUnmount(() => {
     @navigate="handlePaletteNavigate"
     @select-server="handlePaletteServer"
   />
+
+  <NetworkStatusBar />
 </template>
 
 <style scoped>
 .brand:focus-visible {
   outline: 2px solid var(--app-primary);
   outline-offset: -2px;
+}
+
+/* 主内容区滚动超过一屏后出现的回到顶部按钮。 */
+.back-to-top {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: calc(var(--app-z-header) + 1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-pill);
+  background: var(--app-card-bg);
+  color: var(--app-text-regular);
+  box-shadow: var(--app-shadow-md);
+  cursor: pointer;
+  transition:
+    background var(--app-transition-fast),
+    color var(--app-transition-fast),
+    transform var(--app-transition-fast);
+}
+
+.back-to-top:hover {
+  background: var(--app-primary);
+  color: var(--app-text-on-primary);
+}
+
+.back-to-top:active {
+  transform: scale(0.94);
 }
 
 .header-locale {
@@ -613,13 +768,6 @@ onBeforeUnmount(() => {
   color: var(--app-primary);
 }
 
-.header-user {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
 .header-server-select {
   width: 130px;
 }
@@ -635,6 +783,11 @@ onBeforeUnmount(() => {
   font-size: var(--app-font-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* 倒计时显示已隐藏：hidden 元素不能被上面的 display: inline-flex 覆盖。 */
+.session-countdown[hidden] {
+  display: none;
 }
 
 .session-countdown.is-warning {
@@ -656,7 +809,7 @@ onBeforeUnmount(() => {
   border-radius: var(--app-radius-md);
   cursor: pointer;
   color: var(--app-text-secondary);
-  transition: background 0.15s;
+  transition: background var(--app-transition-fast);
 }
 
 .user-dropdown:hover {
@@ -710,7 +863,7 @@ onBeforeUnmount(() => {
   gap: 10px;
   width: 320px;
   max-width: calc(100vw - 40px);
-  padding: 14px 16px;
+  padding: 12px;
   background: var(--app-card-bg);
   color: var(--app-text);
   border: 1px solid var(--app-border);
@@ -755,7 +908,9 @@ onBeforeUnmount(() => {
   background: none;
   color: var(--app-text-muted);
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background var(--app-transition-fast),
+    color var(--app-transition-fast);
 }
 
 .welcome-toast__close:hover {
@@ -765,7 +920,9 @@ onBeforeUnmount(() => {
 
 .welcome-slide-enter-active,
 .welcome-slide-leave-active {
-  transition: transform 0.3s ease, opacity 0.3s ease;
+  transition:
+    transform var(--app-transition-base),
+    opacity var(--app-transition-base);
 }
 
 .welcome-slide-enter-from,

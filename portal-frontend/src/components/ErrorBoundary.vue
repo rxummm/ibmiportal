@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onErrorCaptured, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { reportError } from '../utils/errorReporter'
 
 const { t } = useI18n()
 const error = ref<unknown>(null)
@@ -10,6 +11,7 @@ const errorInfo = ref('')
 onErrorCaptured((err, _instance, info) => {
   error.value = err
   errorInfo.value = info
+  reportError(err, { source: `vue.errorCaptured:${info}` })
   // 返回 false：错误已由边界处理，不再向上冒泡。
   return false
 })

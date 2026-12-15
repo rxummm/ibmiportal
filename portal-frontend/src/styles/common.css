@@ -10,18 +10,17 @@
   display: flex;
   flex-direction: column;
 }
-/* 撑满模式：列表页表格滚动、分页吸底时使用 */
-.page-container--fit {
-  height: 100%;
-  overflow: hidden;
-}
-
 /* ---- 工具栏 / 卡片头部（标题 + 右侧操作） ---- */
 .toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* 卡片头紧凑，避免“头重脚轻” */
+.el-card__header.el-card__header {
+  padding: var(--app-space-2) var(--app-space-3);
 }
 .card-header,
 .header-actions {
@@ -48,7 +47,7 @@
   border-radius: var(--app-radius-md);
   cursor: pointer;
   color: var(--app-text-regular);
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--app-transition-fast), color var(--app-transition-fast);
 }
 .header-action-btn:hover {
   background: var(--app-hover-bg);
@@ -73,7 +72,7 @@
   background: var(--app-card-bg);
   border: 1px solid var(--app-border);
   border-radius: var(--app-radius-md);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color var(--app-transition-fast), box-shadow var(--app-transition-fast);
 }
 .search-bar:focus-within {
   border-color: var(--app-primary);
@@ -81,6 +80,11 @@
 }
 .search-bar .el-input,
 .search-bar .el-select {
+  width: 200px;
+}
+/* DictSelect 的 class 由子组件内部添加，模板里 grep 不到；
+   其根元素带 scoped width:100%，需要这条更高特异性的规则收回 200px。 */
+.search-bar .el-select.dict-select {
   width: 200px;
 }
 .search-bar .el-button {
@@ -115,36 +119,63 @@
   margin-left: 6px;
 }
 
+/* ---- 跳转链接：键盘聚焦前隐藏，聚焦后出现在左上角 ---- */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: calc(var(--app-z-header) + 10);
+  padding: 8px 12px;
+  border-radius: var(--app-radius-md);
+  background: var(--app-primary);
+  color: var(--app-text-on-primary);
+  font-size: var(--app-font-sm);
+  transform: translateY(-200%);
+  transition: transform var(--app-transition-fast);
+}
+.skip-link:focus {
+  transform: translateY(0);
+}
+
 /* ---- 文本 / 间距工具类 ---- */
-.flex-1 {
-  flex: 1;
-}
-.count {
-  margin-left: 8px;
-  color: var(--app-text-muted);
-  font-size: 13px;
-}
 .text-muted {
   color: var(--app-text-muted);
 }
-.mt1 {
-  margin-top: 1px;
-}
-.mb16 {
-  margin-bottom: 16px;
+.mb-3 {
+  margin-bottom: 12px;
 }
 
-/* Element Plus 紧凑化 */
-:root {
+/* Element Plus 紧凑化。选择器统一提高特异性，压过按需注入的 Element 样式：
+   :root 用 :root:root、单类用双类（.el-x.el-x）。 */
+:root:root {
   --el-font-size-base: 13px;
-  --el-card-padding: 12px;
+  --el-card-padding: 10px;
   --el-dialog-padding-primary: 16px;
 }
-.el-form-item { margin-bottom: 12px; }
-.el-table { font-variant-numeric: tabular-nums; }
-.el-table .cell { padding: 0 8px; line-height: 20px; }
-.el-table td.el-table__cell { padding: 5px 0; }
-.el-table th.el-table__cell { padding: 6px 0; }
-.el-breadcrumb { font-size: 12px; }
-.el-breadcrumb .el-icon { font-size: 14px; }
+
+/* Element Plus 在 .el-card 上自带 --el-card-padding: 20px；按需注入的规则
+   顺序更靠后且特异性相同，这里用双类提高特异性确保覆盖生效。 */
+.el-card.el-card {
+  --el-card-padding: 10px;
+}
+.el-form-item.el-form-item { margin-bottom: 12px; }
+.el-table.el-table { font-variant-numeric: tabular-nums; }
+.el-table.el-table .cell { padding: 0 8px; line-height: 20px; }
+.el-table.el-table td.el-table__cell { padding: 5px 0; }
+.el-table.el-table th.el-table__cell { padding: 6px 0; }
+.el-breadcrumb.el-breadcrumb { font-size: 12px; }
+.el-breadcrumb.el-breadcrumb .el-icon { font-size: 14px; }
 .table-footer { margin-top: 8px; }
+
+/* ---- 路由进度条（nprogress）：跟随主题主色，暗色模式下也能看清 ---- */
+#nprogress .bar {
+  background: var(--app-primary);
+}
+#nprogress .peg {
+  box-shadow: 0 0 10px var(--app-primary), 0 0 5px var(--app-primary);
+}
+
+/* ---- 尊重系统的减少动效偏好 ---- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

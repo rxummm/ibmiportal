@@ -123,6 +123,36 @@ class PortalBackendTest {
     }
 
     @Test
+    void slidingRenewalRewritesCookieAndReportsNewExpiry() throws Exception {
+        String token = jwt("jti-renew-" + System.nanoTime(), Instant.now().getEpochSecond() + 300);
+        String refresh = jwt("jti-refresh-" + System.nanoTime(), Instant.now().getEpochSecond() + 604800);
+
+        upstream.expect(requestTo("http://localhost:8080/api/v1/user/auth/refresh-token"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + refresh))
+                .andRespond(withSuccess(
+                        "{\"access_token\":\"token-renewed\",\"expires_in\":900,"
+                                + "\"refresh_token\":\"refresh-renewed\",\"refresh_expires_in\":604800}",
+                        MediaType.APPLICATION_JSON));
+        // The renewed cookie is written to the response; the current request still
+        // travels upstream with the token it arrived with.
+        upstream.expect(requestTo("http://localhost:8080/api/v1/servers/US400CND/ibmi/libraries"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andRespond(withSuccess("{\"code\":\"OK\",\"data\":[\"QGPL\"]}", MediaType.APPLICATION_JSON));
+
+        mockMvc.perform(get("/portal/servers/US400CND/ibmi/libraries")
+                        .cookie(new Cookie("PORTAL_TOKEN", token), new Cookie("PORTAL_REFRESH", refresh)))
+                .andExpect(status().isOk())
+                .andExpect(cookie().value("PORTAL_TOKEN", "token-renewed"))
+                .andExpect(cookie().maxAge("PORTAL_TOKEN", 900))
+                .andExpect(cookie().value("PORTAL_REFRESH", "refresh-renewed"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("X-Session-Expires-In", "900"))
+                .andExpect(jsonPath("$.data[0]").value("QGPL"));
+    }
+
+    @Test
     void missingCookieReturnsUnauthorized() throws Exception {
         mockMvc.perform(get("/portal/session/me"))
                 .andExpect(status().isUnauthorized())

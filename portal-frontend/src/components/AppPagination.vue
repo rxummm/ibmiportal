@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 通用分页条：对外统一使用 0 起页码，与后端 PageResult / useTablePage 保持一致。
 // 展示时转换为 Element Plus 需要的 1 起页码。
+import PageSizeSelect from './PageSizeSelect.vue'
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../constants/pagination'
 
 withDefaults(
@@ -35,14 +36,27 @@ function handleSizeChange(value: number): void {
 </script>
 
 <template>
-  <el-pagination
-    background
-    layout="total, sizes, prev, pager, next"
-    :total="total"
-    :page-size="size"
-    :page-sizes="pageSizes"
-    :current-page="page + 1"
-    @current-change="handleCurrentChange"
-    @size-change="handleSizeChange"
-  />
+  <div class="app-pagination">
+    <PageSizeSelect
+      :model-value="size"
+      :page-sizes="pageSizes"
+      @update:model-value="handleSizeChange"
+    />
+    <el-pagination
+      background
+      layout="total, prev, pager, next"
+      :total="total"
+      :page-size="size"
+      :current-page="page + 1"
+      @current-change="handleCurrentChange"
+    />
+  </div>
 </template>
+
+<style scoped>
+.app-pagination {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+</style>

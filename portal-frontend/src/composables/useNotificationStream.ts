@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted } from 'vue'
+import { useInterval } from './useInterval'
 
 /**
  * 通知 SSE 订阅：GET /portal/notifications/stream（同源 Cookie 认证）。
@@ -30,7 +31,8 @@ export function useNotificationStream({
   onPoll,
 }: NotificationStreamHandlers = {}): void {
   let source: EventSource | null = null
-  let pollTimer: ReturnType<typeof setInterval> | null = null
+  // 降级轮询同样受组件生命周期管理：卸载 / keep-alive 停用时自动停止。
+  const poll = useInterval(() => onPoll?.(), POLL_INTERVAL, { immediate: false })
   let failures = 0
   let lastActivityAt = 0
 
@@ -63,16 +65,13 @@ export function useNotificationStream({
   }
 
   function stopPolling(): void {
-    if (pollTimer) {
-      clearInterval(pollTimer)
-      pollTimer = null
-    }
+    poll.stop()
   }
 
   function startPolling(): void {
-    if (pollTimer) return
+    if (poll.active.value) return
     onPoll?.()
-    pollTimer = setInterval(() => onPoll?.(), POLL_INTERVAL)
+    poll.start()
   }
 
   function closeSource(): void {

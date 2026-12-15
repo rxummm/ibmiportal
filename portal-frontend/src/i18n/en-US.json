@@ -20,7 +20,9 @@
     "backToHome": "Back to home",
     "noPermission": "You do not have permission to view this page",
     "loginAgain": "Sign in again",
-    "close": "Close"
+    "close": "Close",
+    "skipToContent": "Skip to main content",
+    "backToTop": "Back to top"
   },
   "header": {
     "home": "Home",
@@ -47,6 +49,11 @@
     "logoutTitle": "Sign out",
     "logoutConfirm": "You will need to sign in again. Sign out now?",
     "sessionRemaining": "Session expires in {time}",
+    "sessionExpiringTitle": "Session expiring",
+    "sessionExpiringMessage": "Your session is about to expire. Continue using it?",
+    "sessionContinue": "Continue",
+    "sessionLogout": "Sign out",
+    "sessionExpiredTitle": "Session expired",
     "sessionExpired": "Your session has expired. Please sign in again."
   },
   "commandPalette": {
@@ -114,6 +121,7 @@
     "serverHint": "Server to sign in to",
     "usernameHint": "IBM i user profile",
     "passwordHint": "Never stored",
+    "capsLockOn": "Caps Lock is on. Passwords are case-sensitive.",
     "fetchServersFailed": "Unable to load servers. Make sure the backend is running and retry."
   },
   "server": {
@@ -160,7 +168,17 @@
     "density": "Row density",
     "densityCompact": "Compact",
     "densityDefault": "Default",
-    "densityComfortable": "Comfortable"
+    "densityComfortable": "Comfortable",
+    "pageSize": "Rows per page",
+    "pageSizeOption": "{size} / page",
+    "copyCell": "Copy cell value",
+    "copied": "Copied",
+    "copyFailed": "Copy failed",
+    "rowDetail": "Row details"
+  },
+  "network": {
+    "offline": "You are offline. Some features may be unavailable.",
+    "restored": "Back online"
   },
   "savedFilters": {
     "title": "Saved filters",
@@ -197,7 +215,13 @@
     "amountRangeInvalid": "Minimum amount cannot exceed maximum amount",
     "totalRecords": "{total} records",
     "pageAmount": "Current page amount",
-    "action": "Action",
+    "actions": "Action",
+    "action": {
+      "edit": "Edit order",
+      "delete": "Delete order",
+      "export": "Export orders",
+      "import": "Import orders"
+    },
     "detail": "Details",
     "detailTitle": "Order details",
     "edit": "Edit",
@@ -268,6 +292,10 @@
     "createdAt": "Created at"
   },
   "calendar": {
+    "action": {
+      "sync": "Sync calendar",
+      "event": "Edit event"
+    },
     "unavailable": "Calendar is not available",
     "unavailableHint": "This server does not provide the calendar capability.",
     "unauthorized": "Authorization required",
@@ -437,7 +465,9 @@
     "loadFailed": "Failed to load notifications",
     "total": "{total} notifications",
     "unread": "Unread",
-    "read": "Read"
+    "read": "Read",
+    "enableDesktop": "Enable desktop notifications",
+    "desktopEnabled": "Desktop notifications enabled"
   },
   "dashboard": {
     "title": "Overview",

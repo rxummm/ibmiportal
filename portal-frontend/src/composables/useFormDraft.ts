@@ -1,6 +1,7 @@
 import { nextTick, watch } from 'vue'
 import { STORAGE_KEYS } from '../constants/storageKeys'
 import { readJson, removeKey, writeJson } from '../utils/storage'
+import { useTimeout } from './useTimeout'
 
 /** 草稿 key：字符串、getter 或 computed。 */
 export type FormDraftKey = string | (() => string) | { value: string }
@@ -38,8 +39,10 @@ export function useFormDraft(
   options: FormDraftOptions = {},
 ): FormDraftController {
   const { pick = null, enabled = () => true, delay = 300 } = options
-  let timer: ReturnType<typeof setTimeout> | null = null
   let suspended = false
+
+  // 待写入的草稿：防抖期间只保留最后一次内容。
+  let pending: { storageKey: string; value: Record<string, unknown> } | null = null
 
   function resolveKey(): string {
     if (typeof key === 'function') return key()
@@ -52,11 +55,28 @@ export function useFormDraft(
     return Object.fromEntries(pick.map((field) => [field, form[field]]))
   }
 
+  // 组件卸载 / keep-alive 停用时自动清理待写入的定时器。
+  const persist = useTimeout(
+    () => {
+      const job = pending
+      pending = null
+      if (!job) return
+      // 防抖期间切换了 key：不要把手头的内容写到上一条记录名下。
+      if (resolveKey() !== job.storageKey) return
+      // 表单被清空时删除草稿，避免恢复出一份空内容。
+      const empty = Object.values(job.value).every(
+        (item) => item === '' || item === null || item === undefined,
+      )
+      if (empty) removeKey(job.storageKey)
+      else writeJson(job.storageKey, job.value)
+    },
+    delay,
+    { immediate: false },
+  )
+
   function clearTimer(): void {
-    if (timer) {
-      clearTimeout(timer)
-      timer = null
-    }
+    pending = null
+    persist.stop()
   }
 
   /** 恢复草稿，返回是否恢复。恢复期间暂停写入，避免默认值覆盖草稿。 */
@@ -89,18 +109,8 @@ export function useFormDraft(
     (value) => {
       const storageKey = resolveKey()
       if (!storageKey || suspended || !enabled()) return
-      clearTimer()
-      timer = setTimeout(() => {
-        timer = null
-        // 防抖期间切换了 key：不要把手头的内容写到上一条记录名下。
-        if (resolveKey() !== storageKey) return
-        // 表单被清空时删除草稿，避免恢复出一份空内容。
-        const empty = Object.values(value).every(
-          (item) => item === '' || item === null || item === undefined,
-        )
-        if (empty) removeKey(storageKey)
-        else writeJson(storageKey, value)
-      }, delay)
+      pending = { storageKey, value }
+      persist.start()
     },
     { deep: true },
   )

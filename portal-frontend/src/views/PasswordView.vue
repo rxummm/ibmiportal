@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { changePassword } from '../api/portal'
 import { formDraftKey, useFormDraft } from '../composables/useFormDraft'
+import { focusFirstError } from '../utils/form'
 
 const { t } = useI18n()
 const formRef = ref()
@@ -49,7 +50,10 @@ const rules = computed(() => ({
 async function handleSubmit() {
   if (submitting.value || !formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    focusFirstError(formRef.value)
+    return
+  }
 
   submitting.value = true
   try {
@@ -72,6 +76,7 @@ async function handleSubmit() {
         ref="formRef"
         :model="form"
         :rules="rules"
+        :validate-on-rule-change="false"
         label-position="top"
         @submit.prevent="handleSubmit"
       >

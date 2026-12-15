@@ -71,6 +71,15 @@ public class DataController {
         return UpstreamResponses.passthrough(ibmiApiClient.orders(serverId, allowedParams(params), token));
     }
 
+    @GetMapping("/orders/cursor")
+    public ResponseEntity<String> ordersCursor(@PathVariable String serverId,
+                                               @RequestParam Map<String, String> params,
+                                               HttpServletRequest request) {
+        String token = sessionCookieService.requireToken(request);
+        String path = "/api/v1/servers/" + serverId + "/orders/cursor";
+        return UpstreamResponses.passthrough(ibmiApiClient.getPath(path, allowedParams(params), token));
+    }
+
     @DeleteMapping("/orders/{orderId}")
     public ResponseEntity<String> deleteOrder(@PathVariable String serverId,
                                               @PathVariable String orderId,

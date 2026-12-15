@@ -9,6 +9,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '../api/notifications'
+import RxSkeleton from './RxSkeleton.vue'
 import { useNotificationStream } from '../composables/useNotificationStream'
 import { formatDateTime } from '../utils/format'
 
@@ -40,9 +41,44 @@ const error = ref(false)
 const markingAll = ref(false)
 
 const hasMore = computed(() => items.value.length < total.value)
-const hasUnread = computed(
-  () => unreadCount.value > 0 || items.value.some((item) => !item.read),
+const hasUnread = computed(() => unreadCount.value > 0 || items.value.some((item) => !item.read))
+
+/* ---------------- 桌面通知 ---------------- */
+// 只在用户点击按钮时请求权限；不支持 / 已被拒绝时按钮不显示。
+type DesktopPermission = 'default' | 'granted' | 'denied' | 'unsupported'
+const notificationSupported = typeof window !== 'undefined' && 'Notification' in window
+const desktopPermission = ref<DesktopPermission>(
+  notificationSupported ? Notification.permission : 'unsupported',
 )
+const canEnableDesktop = computed(() => desktopPermission.value === 'default')
+const desktopEnabled = computed(() => desktopPermission.value === 'granted')
+
+async function enableDesktopNotifications(): Promise<void> {
+  if (!notificationSupported) return
+  try {
+    desktopPermission.value = await Notification.requestPermission()
+  } catch {
+    // 旧浏览器的回调式实现或权限策略限制：保持原状态。
+  }
+}
+
+/** 页面在后台且已授权时，用系统通知提醒新消息。 */
+function showDesktopNotification(item: NotificationItem): void {
+  if (!desktopEnabled.value || !document.hidden || typeof Notification === 'undefined') return
+  try {
+    const notification = new Notification(item.title || t('notification.title'), {
+      body: item.content || '',
+      tag: item.id !== undefined && item.id !== null ? String(item.id) : undefined,
+    })
+    notification.onclick = () => {
+      window.focus()
+      notification.close()
+      if (isInternalLink(item.link)) router.push(item.link)
+    }
+  } catch {
+    // 移动端等不支持构造 Notification 的环境：忽略。
+  }
+}
 
 /** 后端动态行：列名与值都不固定，边界处按 unknown 收窄。 */
 type DynamicRow = Record<string, unknown>
@@ -77,8 +113,7 @@ function normalizeItem(raw: DynamicRow): NotificationItem {
     title: String(field(raw, 'TITLE') ?? ''),
     content: String(field(raw, 'CONTENT') ?? ''),
     link: String(field(raw, 'LINK') ?? ''),
-    createdAt:
-      typeof createdAt === 'string' || typeof createdAt === 'number' ? createdAt : '',
+    createdAt: typeof createdAt === 'string' || typeof createdAt === 'number' ? createdAt : '',
     read: isReadFlag(field(raw, 'READ_FLAG', 'READ')),
   }
 }
@@ -193,6 +228,7 @@ function handleStreamNotification(raw: Record<string, unknown>): void {
   const item = normalizeItem(raw)
   if (!item.read) unreadCount.value += 1
   if (panelVisible.value) prependNotification(item)
+  showDesktopNotification(item)
 }
 
 useNotificationStream({
@@ -244,44 +280,58 @@ onMounted(loadUnreadCount)
         </el-button>
       </div>
 
-      <el-scrollbar max-height="360px">
-        <div v-loading="loading" class="notification-list">
-          <template v-if="items.length">
-            <button
-              v-for="(item, index) in items"
-              :key="`${item.id ?? 'row'}-${index}`"
-              type="button"
-              class="notification-item"
-              :class="{ 'is-unread': !item.read }"
-              @click="handleItemClick(item)"
-            >
-              <span
-                class="notification-dot"
-                role="img"
-                :aria-label="item.read ? t('notification.read') : t('notification.unread')"
-              />
-              <span class="notification-body">
-                <span class="notification-item-title">{{ item.title }}</span>
-                <span v-if="item.content" class="notification-item-content">
-                  {{ item.content }}
-                </span>
-                <span v-if="item.createdAt" class="notification-item-time">
-                  {{ formatTime(item.createdAt) }}
-                </span>
-              </span>
-            </button>
-          </template>
+      <div v-if="canEnableDesktop" class="notification-desktop">
+        <el-button text size="small" @click="enableDesktopNotifications">
+          <el-icon><Bell /></el-icon>
+          {{ t('notification.enableDesktop') }}
+        </el-button>
+      </div>
+      <div v-else-if="desktopEnabled" class="notification-desktop notification-desktop--on">
+        <el-icon><Bell /></el-icon>
+        <span>{{ t('notification.desktopEnabled') }}</span>
+      </div>
 
-          <div v-else-if="!loading && hasLoaded" class="notification-empty">
-            <el-empty
-              :image-size="64"
-              :description="error ? t('notification.loadFailed') : t('notification.empty')"
-            >
-              <el-button v-if="error" size="small" @click="loadList(true)">
-                {{ t('common.reload') }}
-              </el-button>
-            </el-empty>
-          </div>
+      <el-scrollbar max-height="360px">
+        <div class="notification-list" aria-live="polite">
+          <!-- 首次加载用骨架屏；加载更多 / 刷新保留已有列表。 -->
+          <RxSkeleton :loading="loading && !items.length" :rows="4">
+            <template v-if="items.length">
+              <button
+                v-for="(item, index) in items"
+                :key="`${item.id ?? 'row'}-${index}`"
+                type="button"
+                class="notification-item"
+                :class="{ 'is-unread': !item.read }"
+                @click="handleItemClick(item)"
+              >
+                <span
+                  class="notification-dot"
+                  role="img"
+                  :aria-label="item.read ? t('notification.read') : t('notification.unread')"
+                />
+                <span class="notification-body">
+                  <span class="notification-item-title">{{ item.title }}</span>
+                  <span v-if="item.content" class="notification-item-content">
+                    {{ item.content }}
+                  </span>
+                  <span v-if="item.createdAt" class="notification-item-time">
+                    {{ formatTime(item.createdAt) }}
+                  </span>
+                </span>
+              </button>
+            </template>
+
+            <div v-else-if="!loading && hasLoaded" class="notification-empty">
+              <el-empty
+                :image-size="64"
+                :description="error ? t('notification.loadFailed') : t('notification.empty')"
+              >
+                <el-button v-if="error" size="small" @click="loadList(true)">
+                  {{ t('common.reload') }}
+                </el-button>
+              </el-empty>
+            </div>
+          </RxSkeleton>
         </div>
       </el-scrollbar>
 
@@ -332,6 +382,20 @@ onMounted(loadUnreadCount)
   min-height: 120px;
 }
 
+.notification-desktop {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 14px;
+  border-bottom: 1px solid var(--app-border-light);
+}
+
+.notification-desktop--on {
+  align-items: center;
+  gap: 4px;
+  color: var(--app-success);
+  font-size: var(--app-font-xs);
+}
+
 .notification-item {
   display: flex;
   gap: 10px;
@@ -344,7 +408,7 @@ onMounted(loadUnreadCount)
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background var(--app-transition-fast);
 }
 
 .notification-item:hover {

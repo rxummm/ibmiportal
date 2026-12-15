@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Search } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { CopyDocument, Search } from '@element-plus/icons-vue'
 import { fetchTableData } from '../api/data'
 import TableDensitySelect from './TableDensitySelect.vue'
+import PageSizeSelect from './PageSizeSelect.vue'
+import EmptyState from './EmptyState.vue'
+import RxSkeleton from './RxSkeleton.vue'
 import { useTablePreferences } from '../composables/useTablePreferences'
+import { useTimeout } from '../composables/useTimeout'
+import { copyText } from '../utils/clipboard'
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../constants/pagination'
 
 // 通用查询结果面板：动态列 + 分页 + 已加载数据的前端快速筛选。
@@ -66,13 +72,17 @@ const rowObjects = computed<Record<string, unknown>[]>(() =>
 const DEBOUNCE_MS = 300
 const rawTerm = computed(() => (props.filterTerm === null ? quickTerm.value : props.filterTerm))
 const debouncedTerm = ref(rawTerm.value ?? '')
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
+const pendingTerm = ref('')
+const applyTerm = useTimeout(
+  () => {
+    debouncedTerm.value = pendingTerm.value
+  },
+  DEBOUNCE_MS,
+  { immediate: false },
+)
 watch(rawTerm, (value) => {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => {
-    debouncedTerm.value = value ?? ''
-    debounceTimer = null
-  }, DEBOUNCE_MS)
+  pendingTerm.value = value ?? ''
+  applyTerm.start()
 })
 
 const effectiveTerm = computed(() => debouncedTerm.value)
@@ -96,6 +106,31 @@ watch(
 )
 
 const indexMethod = (index: number): number => page.value * size.value + index + 1
+
+/* ---------------- 行详情 / 单元格复制 ---------------- */
+const detailVisible = ref(false)
+const detailRow = ref<Record<string, unknown> | null>(null)
+const detailEntries = computed(() =>
+  detailRow.value
+    ? columns.value.map((label, index) => ({ label, value: detailRow.value?.[`c${index}`] }))
+    : [],
+)
+
+function openDetail(row: Record<string, unknown>): void {
+  detailRow.value = row
+  detailVisible.value = true
+}
+
+/** 只有标量值才提供复制按钮。 */
+function canCopy(value: unknown): boolean {
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+}
+
+async function copyCell(value: unknown): Promise<void> {
+  const copied = await copyText(value)
+  if (copied) ElMessage.success(t('table.copied'))
+  else ElMessage.warning(t('table.copyFailed'))
+}
 
 // 每次加载取消上一次请求；序号兜底防止旧响应覆盖新结果。
 let requestController: AbortController | null = null
@@ -188,7 +223,6 @@ watch(
 
 onBeforeUnmount(() => {
   requestController?.abort()
-  if (debounceTimer) clearTimeout(debounceTimer)
 })
 </script>
 
@@ -200,7 +234,7 @@ onBeforeUnmount(() => {
       :title="t('table.loadFailed')"
       show-icon
       :closable="false"
-      class="mb16"
+      class="mb-3"
     >
       <el-button link type="primary" @click="load">{{ t('common.reload') }}</el-button>
     </el-alert>
@@ -224,50 +258,94 @@ onBeforeUnmount(() => {
       <TableDensitySelect v-model="density" class="table-toolbar__density" />
     </div>
 
-    <el-table
-      v-loading="loading"
-      :data="visibleRows"
-      :size="density"
-      border
-      stripe
-      class="table-wrapper"
-      @header-dragend="handleHeaderDragend"
-    >
-      <el-table-column
-        type="index"
-        :label="t('table.index')"
-        :index="indexMethod"
-        width="72"
-        align="right"
-      />
-      <el-table-column
-        v-for="(column, index) in columns"
-        :key="`${column}-${index}`"
-        :prop="`c${index}`"
-        :label="column"
-        :width="columnWidth('c' + index)"
-        :min-width="columnWidth('c' + index) ? undefined : 140"
-        show-overflow-tooltip
-      />
-      <template #empty>
-        <slot name="empty">
-          <el-empty :description="t('table.empty')" :image-size="64" />
-        </slot>
-      </template>
-    </el-table>
+    <!-- 首次加载展示骨架屏；翻页仍用表格自带的 loading 遮罩。 -->
+    <RxSkeleton :loading="loading && !rowObjects.length" :rows="6">
+      <el-table
+        v-loading="loading"
+        :data="visibleRows"
+        :size="density"
+        max-height="var(--app-table-max-height)"
+        border
+        stripe
+        class="table-wrapper"
+        @header-dragend="handleHeaderDragend"
+        @row-dblclick="openDetail"
+      >
+        <el-table-column
+          type="index"
+          :label="t('table.index')"
+          :index="indexMethod"
+          width="72"
+          align="right"
+        />
+        <el-table-column
+          v-for="(column, index) in columns"
+          :key="`${column}-${index}`"
+          :prop="`c${index}`"
+          :label="column"
+          :width="columnWidth('c' + index)"
+          :min-width="columnWidth('c' + index) ? undefined : 140"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            <span class="cell-copyable">
+              {{ row[`c${index}`] }}
+              <button
+                v-if="canCopy(row[`c${index}`])"
+                type="button"
+                class="cell-copy"
+                :aria-label="`${t('table.copyCell')} ${column}`"
+                :title="t('table.copyCell')"
+                @click.stop="copyCell(row[`c${index}`])"
+              >
+                <el-icon :size="12"><CopyDocument /></el-icon>
+              </button>
+            </span>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <slot name="empty">
+            <EmptyState :description="t('table.empty')" />
+          </slot>
+        </template>
+      </el-table>
+    </RxSkeleton>
 
     <div class="table-footer">
+      <PageSizeSelect
+        :model-value="size"
+        :page-sizes="PAGE_SIZES"
+        @update:model-value="handleSizeChange"
+      />
       <el-pagination
         background
-        layout="total, sizes, prev, pager, next"
+        layout="total, prev, pager, next"
         :total="total"
         :page-size="size"
-        :page-sizes="PAGE_SIZES"
         :current-page="page + 1"
         @current-change="handlePageChange"
-        @size-change="handleSizeChange"
       />
     </div>
+
+    <!-- 双击行打开只读详情，长文本也能完整查看。 -->
+    <el-dialog v-model="detailVisible" :title="t('table.rowDetail')" width="640px">
+      <el-descriptions :column="1" border>
+        <el-descriptions-item
+          v-for="entry in detailEntries"
+          :key="entry.label"
+          :label="entry.label"
+        >
+          {{
+            entry.value === null || entry.value === undefined || entry.value === ''
+              ? '-'
+              : entry.value
+          }}
+        </el-descriptions-item>
+      </el-descriptions>
+      <template #footer>
+        <el-button @click="detailVisible = false">{{ t('common.close') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -298,15 +376,54 @@ onBeforeUnmount(() => {
   margin-left: auto;
 }
 
-.quick-filter-summary {
-  margin-bottom: 8px;
-  color: var(--app-text-muted);
-  font-size: var(--app-font-xs);
-}
-
 .table-footer {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
+}
+
+/* 单元格内容 + 悬停时出现的复制按钮。 */
+.cell-copyable {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cell-copy {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--app-radius-sm);
+  background: none;
+  color: var(--app-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--app-transition-fast),
+    background var(--app-transition-fast),
+    color var(--app-transition-fast);
+}
+
+.cell-copyable:hover .cell-copy,
+.cell-copy:focus-visible {
+  opacity: 1;
+}
+
+.cell-copy:hover {
+  background: var(--app-hover-bg);
+  color: var(--app-primary);
+}
+
+@media (hover: none) {
+  .cell-copy {
+    opacity: 0.6;
+  }
 }
 </style>

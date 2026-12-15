@@ -4,9 +4,11 @@ import { computed, onMounted, ref } from 'vue'
 // 组件名与路由 name 一致，keep-alive 的 include 才能命中缓存。
 defineOptions({ name: 'dataView' })
 import { useI18n } from 'vue-i18n'
-import { Back, Refresh } from '@element-plus/icons-vue'
+import { Back } from '@element-plus/icons-vue'
 import { useSessionStore } from '../stores/session'
 import { fetchLibraries, fetchTables } from '../api/data'
+import EmptyState from '../components/EmptyState.vue'
+import RxSkeleton from '../components/RxSkeleton.vue'
 import TableDataPanel from '../components/TableDataPanel.vue'
 
 const { t } = useI18n()
@@ -20,7 +22,6 @@ const loadingLibraries = ref(false)
 const loadingTables = ref(false)
 const libraryError = ref(false)
 const tableError = ref(false)
-const panelKey = ref(0)
 
 const libraryRows = computed(() => libraries.value.map((name) => ({ name })))
 const tableRows = computed(() => tables.value.map((name) => ({ name })))
@@ -72,12 +73,6 @@ function backToTables() {
   selectedTable.value = ''
 }
 
-function reload() {
-  if (selectedTable.value) panelKey.value += 1
-  else if (selectedLibrary.value) loadTables(selectedLibrary.value)
-  else loadLibraries()
-}
-
 onMounted(loadLibraries)
 </script>
 
@@ -96,9 +91,8 @@ onMounted(loadLibraries)
             <el-breadcrumb-item v-if="selectedTable">{{ selectedTable }}</el-breadcrumb-item>
           </el-breadcrumb>
           <div class="toolbar">
-            <span class="text-muted">
-              <template v-if="!selectedLibrary">{{ libraries.length }}</template>
-              <template v-else-if="!selectedTable">{{ tables.length }}</template>
+            <span v-if="!selectedTable" class="text-muted">
+              {{ selectedLibrary ? tables.length : libraries.length }}
             </span>
             <el-button
               v-if="selectedLibrary"
@@ -108,9 +102,6 @@ onMounted(loadLibraries)
               @click="selectedTable ? backToTables() : backToLibraries()"
             >
               {{ t('common.back') }}
-            </el-button>
-            <el-button plain :icon="Refresh" size="small" @click="reload">
-              {{ t('common.refresh') }}
             </el-button>
           </div>
         </div>
@@ -124,21 +115,28 @@ onMounted(loadLibraries)
           :title="t('data.libraryError')"
           show-icon
           :closable="false"
-          class="mb16"
+          class="mb-3"
         />
-        <el-table v-loading="loadingLibraries" :data="libraryRows" border stripe>
-          <el-table-column prop="name" :label="t('data.libraries')" min-width="200" />
-          <el-table-column width="140" align="right">
-            <template #default="{ row }">
-              <el-button link type="primary" @click="selectLibrary(row.name)">
-                {{ t('data.browseTables') }}
-              </el-button>
+        <RxSkeleton :loading="loadingLibraries && !libraries.length" :rows="6">
+          <el-table v-loading="loadingLibraries" :data="libraryRows" border stripe>
+            <el-table-column prop="name" :label="t('data.libraries')" min-width="200" />
+            <el-table-column width="140" align="right">
+              <template #default="{ row }">
+                <el-button
+                  link
+                  type="primary"
+                  :aria-label="`${t('data.browseTables')} ${row.name}`"
+                  @click="selectLibrary(row.name)"
+                >
+                  {{ t('data.browseTables') }}
+                </el-button>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <EmptyState :description="t('common.empty')" />
             </template>
-          </el-table-column>
-          <template #empty>
-            <el-empty :description="t('common.empty')" :image-size="64" />
-          </template>
-        </el-table>
+          </el-table>
+        </RxSkeleton>
       </template>
 
       <!-- 表列表 -->
@@ -149,27 +147,34 @@ onMounted(loadLibraries)
           :title="t('data.tableError')"
           show-icon
           :closable="false"
-          class="mb16"
+          class="mb-3"
         />
-        <el-table v-loading="loadingTables" :data="tableRows" border stripe>
-          <el-table-column prop="name" :label="t('data.tables')" min-width="200" />
-          <el-table-column width="140" align="right">
-            <template #default="{ row }">
-              <el-button link type="primary" @click="selectTable(row.name)">
-                {{ t('common.query') }}
-              </el-button>
+        <RxSkeleton :loading="loadingTables && !tables.length" :rows="6">
+          <el-table v-loading="loadingTables" :data="tableRows" border stripe>
+            <el-table-column prop="name" :label="t('data.tables')" min-width="200" />
+            <el-table-column width="140" align="right">
+              <template #default="{ row }">
+                <el-button
+                  link
+                  type="primary"
+                  :aria-label="`${t('common.query')} ${row.name}`"
+                  @click="selectTable(row.name)"
+                >
+                  {{ t('common.query') }}
+                </el-button>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <EmptyState :description="t('data.noTables')" />
             </template>
-          </el-table-column>
-          <template #empty>
-            <el-empty :description="t('data.noTables')" :image-size="64" />
-          </template>
-        </el-table>
+          </el-table>
+        </RxSkeleton>
       </template>
 
       <!-- 表数据 -->
       <TableDataPanel
         v-else
-        :key="`${selectedLibrary}.${selectedTable}.${panelKey}`"
+        :key="`${selectedLibrary}.${selectedTable}`"
         :server-id="session.serverId"
         :library="selectedLibrary"
         :table="selectedTable"

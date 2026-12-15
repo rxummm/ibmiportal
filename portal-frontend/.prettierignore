@@ -2,3 +2,5 @@ dist
 node_modules
 package-lock.json
 *.log
+# OpenAPI 生成文件：由 npm run gen:api 维护，禁止手改。
+src/types/api.d.ts
