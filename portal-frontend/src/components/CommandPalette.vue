@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -6,15 +6,43 @@ import { ElMessage } from 'element-plus'
 import { Document, Monitor, Search } from '@element-plus/icons-vue'
 import { MENU_LEVEL, useMenuStore } from '../stores/menu'
 import { useSessionStore } from '../stores/session'
+import type { ServerOption } from '../api/portal'
 import MenuIcon from './MenuIcon.vue'
 
-// 命令面板：Ctrl/Cmd+K 打开，可搜索菜单、页面和服务器。
-const props = defineProps({
-  /** [{ serverId, description? }] */
-  servers: { type: Array, default: () => [] },
-})
+/** 命令面板中的一条可搜索条目。 */
+interface PaletteItem {
+  id: string
+  group: 'menu' | 'page' | 'server'
+  label: string
+  description: string
+  icon: string
+  locked?: boolean
+  path?: string
+  serverId?: string
+  current?: boolean
+}
 
-const emit = defineEmits(['navigate', 'select-server'])
+/** 按分组展示的条目。 */
+interface PaletteSection {
+  key: string
+  title: string
+  items: PaletteItem[]
+  start: number
+}
+
+// 命令面板：Ctrl/Cmd+K 打开，可搜索菜单、页面和服务器。
+const props = withDefaults(
+  defineProps<{
+    /** [{ serverId, description? }] */
+    servers?: ServerOption[]
+  }>(),
+  { servers: () => [] },
+)
+
+const emit = defineEmits<{
+  navigate: [path: string]
+  'select-server': [serverId: string]
+}>()
 
 const router = useRouter()
 const { t, te } = useI18n()
@@ -24,17 +52,17 @@ const session = useSessionStore()
 const visible = ref(false)
 const keyword = ref('')
 const activeIndex = ref(0)
-const inputRef = ref()
-const listRef = ref()
+const inputRef = ref<{ focus: () => void } | null>(null)
+const listRef = ref<HTMLElement | null>(null)
 
-function translateTitle(titleKey, fallback) {
+function translateTitle(titleKey?: string, fallback?: string): string {
   if (titleKey && te(titleKey)) return t(titleKey)
   return fallback || titleKey || ''
 }
 
 /* ---------------- 可搜索条目 ---------------- */
-const menuItems = computed(() => {
-  const seen = new Set()
+const menuItems = computed<PaletteItem[]>(() => {
+  const seen = new Set<string>()
   return menu.flat
     .filter((item) => {
       if (!item.path || seen.has(item.path)) return false
@@ -44,18 +72,21 @@ const menuItems = computed(() => {
     .map((item) => ({
       id: `menu:${item.path}`,
       group: 'menu',
-      label: translateTitle(item.titleKey, item.title || item.menuKey),
-      description: item.path,
+      label: translateTitle(
+        item.titleKey,
+        (item as { title?: string }).title || item.menuKey,
+      ),
+      description: item.path ?? '',
       icon: item.icon || 'Menu',
-      locked: menu.levelOf(item.path) === MENU_LEVEL.LOCKED,
-      path: item.path,
+      locked: menu.levelOf(item.path as string) === MENU_LEVEL.LOCKED,
+      path: item.path ?? undefined,
     }))
 })
 
-const pageItems = computed(() => {
+const pageItems = computed<PaletteItem[]>(() => {
   const menuPaths = new Set(menuItems.value.map((item) => item.path))
-  const seen = new Set()
-  const pages = []
+  const seen = new Set<string>()
+  const pages: PaletteItem[] = []
   for (const record of router.getRoutes()) {
     const path = record.path
     const titleKey = record.meta?.titleKey
@@ -75,31 +106,31 @@ const pageItems = computed(() => {
   return pages
 })
 
-const serverItems = computed(() =>
+const serverItems = computed<PaletteItem[]>(() =>
   props.servers.map((server) => ({
     id: `server:${server.serverId}`,
     group: 'server',
-    label: server.serverId,
+    label: server.serverId || '',
     description: server.description || '',
     icon: 'Monitor',
-    serverId: server.serverId,
+    serverId: server.serverId || '',
     current: server.serverId === session.serverId,
   })),
 )
 
-const sections = computed(() => {
+const sections = computed<PaletteSection[]>(() => {
   const term = keyword.value.trim().toLowerCase()
-  const matches = (item) => {
+  const matches = (item: PaletteItem): boolean => {
     if (!term) return true
     return [item.label, item.description, item.path, item.serverId]
       .filter(Boolean)
       .some((value) => String(value).toLowerCase().includes(term))
   }
 
-  const groups = [
-    { key: 'menu', title: t('commandPalette.groupMenu'), items: menuItems.value },
-    { key: 'page', title: t('commandPalette.groupPage'), items: pageItems.value },
-    { key: 'server', title: t('commandPalette.groupServer'), items: serverItems.value },
+  const groups: PaletteSection[] = [
+    { key: 'menu', title: t('commandPalette.groupMenu'), items: menuItems.value, start: 0 },
+    { key: 'page', title: t('commandPalette.groupPage'), items: pageItems.value, start: 0 },
+    { key: 'server', title: t('commandPalette.groupServer'), items: serverItems.value, start: 0 },
   ]
 
   let offset = 0
@@ -117,19 +148,19 @@ const flatItems = computed(() => sections.value.flatMap((section) => section.ite
 const isEmpty = computed(() => flatItems.value.length === 0)
 
 /* ---------------- 打开 / 关闭 ---------------- */
-function open() {
+function open(): void {
   visible.value = true
   keyword.value = ''
   activeIndex.value = 0
   nextTick(() => inputRef.value?.focus())
 }
 
-function close() {
+function close(): void {
   visible.value = false
   keyword.value = ''
 }
 
-function toggle() {
+function toggle(): void {
   if (visible.value) close()
   else open()
 }
@@ -145,20 +176,20 @@ watch(activeIndex, async () => {
 })
 
 /* ---------------- 键盘 ---------------- */
-function move(delta) {
+function move(delta: number): void {
   const count = flatItems.value.length
   if (!count) return
   activeIndex.value = (activeIndex.value + delta + count) % count
 }
 
-function activate(item) {
+function activate(item?: PaletteItem): void {
   if (!item) return
   if (item.group === 'server') {
     if (item.current) {
       close()
       return
     }
-    emit('select-server', item.serverId)
+    emit('select-server', item.serverId as string)
     close()
     return
   }
@@ -166,11 +197,11 @@ function activate(item) {
     ElMessage.warning(t('menu.needAuthHint'))
     return
   }
-  emit('navigate', item.path)
+  emit('navigate', item.path as string)
   close()
 }
 
-function handleKeydown(event) {
+function handleKeydown(event: KeyboardEvent): void {
   const isPaletteShortcut =
     (event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'k'
   if (isPaletteShortcut) {

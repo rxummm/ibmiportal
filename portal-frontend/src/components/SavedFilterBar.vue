@@ -1,17 +1,26 @@
-<script setup>
+<script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Delete, Star } from '@element-plus/icons-vue'
+import type { SavedFilterView } from '../composables/useSavedFilters'
 
 // 保存的筛选视图：下拉应用 / 删除，弹层输入名称后保存当前条件。
-const props = defineProps({
-  views: { type: Array, default: () => [] },
-  modelValue: { type: String, default: '' },
-  /** 当前条件不完整时禁用保存（例如查询页尚未选择库 / 表）。 */
-  saveDisabled: { type: Boolean, default: false },
-})
+const props = withDefaults(
+  defineProps<{
+    views?: SavedFilterView[]
+    modelValue?: string
+    /** 当前条件不完整时禁用保存（例如查询页尚未选择库 / 表）。 */
+    saveDisabled?: boolean
+  }>(),
+  { views: () => [], modelValue: '', saveDisabled: false },
+)
 
-const emit = defineEmits(['update:modelValue', 'apply', 'save', 'remove'])
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+  apply: [view: SavedFilterView]
+  save: [name: string]
+  remove: [view: SavedFilterView]
+}>()
 const { t } = useI18n()
 
 const saveVisible = ref(false)
@@ -21,7 +30,7 @@ const selected = computed(
   () => props.views.find((view) => view.id === props.modelValue) || null,
 )
 
-function handleSelect(value) {
+function handleSelect(value: string | undefined): void {
   const id = value || ''
   emit('update:modelValue', id)
   if (!id) return
@@ -29,7 +38,7 @@ function handleSelect(value) {
   if (view) emit('apply', view)
 }
 
-function handleSave() {
+function handleSave(): void {
   const value = name.value.trim()
   if (!value) return
   emit('save', value)

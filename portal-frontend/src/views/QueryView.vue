@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { onActivated, onMounted, ref, watch } from 'vue'
 
 // 组件名与路由 name 一致，keep-alive 的 include 才能命中缓存。
@@ -9,24 +9,23 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useSessionStore } from '../stores/session'
 import { fetchLibraries, fetchTables } from '../api/data'
 import { useSavedFilters } from '../composables/useSavedFilters'
+import type { SavedFilterView } from '../composables/useSavedFilters'
 import QueryBar from '../components/QueryBar.vue'
 import SavedFilterBar from '../components/SavedFilterBar.vue'
 import TableDataPanel from '../components/TableDataPanel.vue'
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../constants/pagination'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
 
-const DEFAULT_SIZE = 20
-const PAGE_SIZES = [10, 20, 50, 100]
-
-const libraries = ref([])
-const tables = ref([])
+const libraries = ref<string[]>([])
+const tables = ref<string[]>([])
 const library = ref('')
 const table = ref('')
 const page = ref(0)
-const size = ref(DEFAULT_SIZE)
+const size = ref(DEFAULT_PAGE_SIZE)
 const loadingLibraries = ref(false)
 const loadingTables = ref(false)
 const submitted = ref(false)
@@ -46,27 +45,27 @@ function syncAppliedView() {
   }
 }
 
-function handleSaveView(name) {
+function handleSaveView(name: string) {
   const view = saveView(name, { library: library.value, table: table.value })
   if (view) appliedViewId.value = view.id
   ElMessage.success(t('savedFilters.saved'))
 }
 
 /** 应用视图：先恢复库（并重新加载表），再恢复表并执行查询。 */
-async function handleApplyView(view) {
+async function handleApplyView(view: SavedFilterView) {
   const payload = view.payload || {}
-  library.value = payload.library || ''
+  library.value = typeof payload.library === 'string' ? payload.library : ''
   table.value = ''
   submitted.value = false
   page.value = 0
   quickTerm.value = ''
   if (library.value) await loadTables(library.value)
-  if (payload.table) table.value = payload.table
+  if (typeof payload.table === 'string' && payload.table) table.value = payload.table
   appliedViewId.value = view.id
   if (library.value && table.value) runQuery()
 }
 
-async function handleRemoveView(view) {
+async function handleRemoveView(view: SavedFilterView) {
   try {
     await ElMessageBox.confirm(
       t('savedFilters.deleteConfirm', { name: view.name }),
@@ -86,19 +85,19 @@ async function handleRemoveView(view) {
 }
 
 /* ---------------- URL query 同步 ---------------- */
-function queryString(value) {
+function queryString(value: unknown) {
   return typeof value === 'string' ? value : ''
 }
 
 /** URL 里的 page 从 1 开始，组件内部从 0 开始。 */
-function queryPage(value) {
-  const parsed = Number.parseInt(value, 10)
+function queryPage(value: unknown) {
+  const parsed = Number.parseInt(String(value ?? ''), 10)
   return Number.isFinite(parsed) && parsed > 0 ? parsed - 1 : 0
 }
 
-function querySize(value) {
-  const parsed = Number.parseInt(value, 10)
-  return PAGE_SIZES.includes(parsed) ? parsed : DEFAULT_SIZE
+function querySize(value: unknown) {
+  const parsed = Number.parseInt(String(value ?? ''), 10)
+  return PAGE_SIZES.includes(parsed) ? parsed : DEFAULT_PAGE_SIZE
 }
 
 /** 进入页面时从 URL 恢复库 / 表 / 页码 / 每页条数。 */
@@ -112,17 +111,17 @@ function restoreFromUrl() {
 }
 
 function buildQuery() {
-  const query = {}
+  const query: Record<string, string> = {}
   if (library.value) query.library = library.value
   if (table.value) query.table = table.value
   if (submitted.value) {
     if (page.value > 0) query.page = String(page.value + 1)
-    if (size.value !== DEFAULT_SIZE) query.size = String(size.value)
+    if (size.value !== DEFAULT_PAGE_SIZE) query.size = String(size.value)
   }
   return query
 }
 
-function querySignature(query) {
+function querySignature(query: Record<string, unknown>) {
   return Object.keys(query)
     .filter((key) => query[key] !== undefined && query[key] !== null && query[key] !== '')
     .sort()
@@ -151,7 +150,7 @@ async function loadLibraries() {
   }
 }
 
-async function loadTables(value) {
+async function loadTables(value: string) {
   tables.value = []
   if (!value) return
   loadingTables.value = true
@@ -164,7 +163,7 @@ async function loadTables(value) {
   }
 }
 
-async function handleLibraryChange(value) {
+async function handleLibraryChange(value: string) {
   table.value = ''
   submitted.value = false
   page.value = 0
@@ -192,7 +191,7 @@ function handleReset() {
   tables.value = []
   submitted.value = false
   page.value = 0
-  size.value = DEFAULT_SIZE
+  size.value = DEFAULT_PAGE_SIZE
   quickTerm.value = ''
   appliedViewId.value = ''
   router.replace({ query: {} })

@@ -6,22 +6,31 @@
    - 页面统一引用 --app-* 变量，禁止散落硬编码颜色
    ============================================================ */
 
+/* ---- 主题色板：唯一维护十六进制颜色的地方 ---- */
+:root {
+  --app-theme-default: #409eff;
+  --app-theme-green: #67c23a;
+  --app-theme-purple: #9c27b0;
+  --app-theme-orange: #e6a23c;
+  --app-theme-cyan: #00bcd4;
+}
+
 /* ---- 主题色（默认蓝，随 data-theme 变化） ---- */
 :root,
 html[data-theme='default'] {
-  --rx-primary: #409eff;
+  --rx-primary: var(--app-theme-default);
 }
 html[data-theme='green'] {
-  --rx-primary: #67c23a;
+  --rx-primary: var(--app-theme-green);
 }
 html[data-theme='purple'] {
-  --rx-primary: #9c27b0;
+  --rx-primary: var(--app-theme-purple);
 }
 html[data-theme='orange'] {
-  --rx-primary: #e6a23c;
+  --rx-primary: var(--app-theme-orange);
 }
 html[data-theme='cyan'] {
-  --rx-primary: #00bcd4;
+  --rx-primary: var(--app-theme-cyan);
 }
 
 /* ---- 语义变量 + Element Plus 主色映射：亮色 ---- */

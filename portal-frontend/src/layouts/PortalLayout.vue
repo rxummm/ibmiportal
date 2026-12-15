@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -24,6 +24,7 @@ import {
   User,
 } from '@element-plus/icons-vue'
 import { fetchServers } from '../api/portal'
+import type { ServerOption } from '../api/portal'
 import { useSessionStore } from '../stores/session'
 import { MENU_LEVEL, useMenuStore } from '../stores/menu'
 import { useTagsStore } from '../stores/tags'
@@ -62,7 +63,7 @@ const currentIcon = computed(
   () => route.meta.icon || menu.findByPath(route.path)?.icon || '',
 )
 
-function handleMenuSelect(index) {
+function handleMenuSelect(index: string) {
   if (!index) return
   // level=1：可见但无权限，只提示，不跳转。
   if (menu.levelOf(index) === MENU_LEVEL.LOCKED) {
@@ -95,7 +96,7 @@ const utilityMenus = computed(() =>
   ].filter((item) => !menu.findByPath(item.path)),
 )
 
-function handleUserCommand(command) {
+function handleUserCommand(command: string) {
   if (command === 'profile') profileVisible.value = true
   else if (command === 'password') goPassword()
   else if (command === 'access') router.push('/access')
@@ -117,7 +118,7 @@ function syncFullscreen() {
   isFullscreen.value = Boolean(document.fullscreenElement)
 }
 
-function handleThemeColor(name) {
+function handleThemeColor(name: string) {
   setThemeColor(name)
   ElMessage.success(t('theme.changed'))
 }
@@ -127,7 +128,7 @@ function toggleLocale() {
 }
 
 /* ---------------- 命令面板 ---------------- */
-const paletteRef = ref(null)
+const paletteRef = ref<{ open: () => void; close: () => void; toggle: () => void } | null>(null)
 // 快捷键提示按平台显示：Mac 用 ⌘K，其余用 Ctrl K。
 const shortcutLabel = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K'
 
@@ -135,11 +136,11 @@ function openPalette() {
   paletteRef.value?.open()
 }
 
-function handlePaletteNavigate(path) {
+function handlePaletteNavigate(path: string) {
   handleMenuSelect(path)
 }
 
-function handlePaletteServer(serverId) {
+function handlePaletteServer(serverId: string) {
   handleServerChange(serverId)
 }
 
@@ -161,9 +162,9 @@ async function handleLogout() {
   router.replace({ name: 'login' })
 }
 
-const servers = ref([])
+const servers = ref<ServerOption[]>([])
 
-async function handleServerChange(serverId) {
+async function handleServerChange(serverId: string) {
   if (!serverId || serverId === session.serverId) return
   try {
     await ElMessageBox.confirm(
@@ -191,7 +192,7 @@ const countdownText = computed(() =>
   remaining.value === null ? '' : formatRemaining(remaining.value),
 )
 const expiringSoon = computed(() => remaining.value !== null && remaining.value <= 5 * 60 * 1000)
-let countdownTimer = null
+let countdownTimer: ReturnType<typeof setInterval> | null = null
 let expiredHandled = false
 
 /** 到期：清本地会话与标签，提示并回到登录页。 */
@@ -227,7 +228,7 @@ watch(
 /* ---------------- 登录成功欢迎提示 ---------------- */
 const welcomeVisible = ref(false)
 const welcomeName = ref('')
-let welcomeTimer = null
+let welcomeTimer: ReturnType<typeof setTimeout> | null = null
 
 function closeWelcome() {
   welcomeVisible.value = false
@@ -417,7 +418,10 @@ onBeforeUnmount(() => {
                     :key="option.name"
                     :command="option.name"
                   >
-                    <span class="theme-color-dot" :style="{ background: option.color }" />
+                    <span
+                      class="theme-color-dot"
+                      :class="`theme-color-dot--${option.name}`"
+                    />
                     <span :class="{ 'theme-active': themeColor === option.name }">
                       {{ t(option.labelKey) }}
                     </span>
@@ -577,6 +581,26 @@ onBeforeUnmount(() => {
   margin-right: 8px;
   vertical-align: middle;
   border: 1px solid var(--app-border);
+}
+
+.theme-color-dot--default {
+  background: var(--app-theme-default);
+}
+
+.theme-color-dot--green {
+  background: var(--app-theme-green);
+}
+
+.theme-color-dot--purple {
+  background: var(--app-theme-purple);
+}
+
+.theme-color-dot--orange {
+  background: var(--app-theme-orange);
+}
+
+.theme-color-dot--cyan {
+  background: var(--app-theme-cyan);
 }
 
 .theme-active {

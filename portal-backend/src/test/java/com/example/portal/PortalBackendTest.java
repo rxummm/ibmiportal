@@ -388,6 +388,37 @@ class PortalBackendTest {
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
 
+    @Test
+    void calendarHolidaysRequireSessionCookie() throws Exception {
+        mockMvc.perform(get("/portal/calendar/holidays?year=2026"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void calendarHolidaysForwardsYearAndBearerToken() throws Exception {
+        upstream.expect(requestTo("http://localhost:8080/api/v1/calendar/holidays?year=2026"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer token-abc"))
+                .andRespond(withSuccess(
+                        "{\"code\":\"OK\",\"data\":[{\"date\":\"2026-01-01\",\"nameZh\":\"元旦\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        mockMvc.perform(get("/portal/calendar/holidays?year=2026")
+                        .cookie(new Cookie("PORTAL_TOKEN", "token-abc")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].date").value("2026-01-01"))
+                .andExpect(jsonPath("$.data[0].nameZh").value("元旦"));
+    }
+
+    @Test
+    void calendarHolidaysRejectsInvalidYearBeforeCallingUpstream() throws Exception {
+        mockMvc.perform(get("/portal/calendar/holidays?year=26")
+                        .cookie(new Cookie("PORTAL_TOKEN", "token-abc")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
     private HttpHeaders downloadHeaders(String disposition) {
         HttpHeaders headers = new HttpHeaders();
         headers.set(HttpHeaders.CONTENT_DISPOSITION, disposition);

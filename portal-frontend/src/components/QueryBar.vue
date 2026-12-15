@@ -1,26 +1,33 @@
-<script setup>
+<script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { RefreshLeft, Search } from '@element-plus/icons-vue'
 
 // 查询栏容器：关键字输入 + 默认插槽（额外筛选控件）+ 查询 / 重置 + 右侧插槽。
 // 只负责布局与事件，具体查询条件由页面通过 v-model / 插槽维护。
-const props = defineProps({
-  /** 关键字输入框的值 */
-  modelValue: { type: String, default: '' },
-  /** 关键字输入框占位文案（同时作为无障碍标签） */
-  placeholder: { type: String, default: '' },
-  /** 查询按钮是否禁用（例如必填筛选项尚未选择） */
-  searchDisabled: { type: Boolean, default: false },
-})
+const props = withDefaults(
+  defineProps<{
+    /** 关键字输入框的值 */
+    modelValue?: string
+    /** 关键字输入框占位文案（同时作为无障碍标签） */
+    placeholder?: string
+    /** 查询按钮是否禁用（例如必填筛选项尚未选择） */
+    searchDisabled?: boolean
+  }>(),
+  { modelValue: '', placeholder: '', searchDisabled: false },
+)
 
-const emit = defineEmits(['update:modelValue', 'search', 'reset'])
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+  search: []
+  reset: []
+}>()
 const { t } = useI18n()
 
-function updateValue(value) {
+function updateValue(value: string): void {
   emit('update:modelValue', value ?? '')
 }
 
-function handleSearch() {
+function handleSearch(): void {
   if (props.searchDisabled) return
   emit('search')
 }

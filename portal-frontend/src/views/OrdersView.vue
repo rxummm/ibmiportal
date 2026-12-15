@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 // 组件名与路由 name 一致，keep-alive 的 include 才能命中缓存。
@@ -18,6 +18,7 @@ import {
   Upload,
   View,
 } from '@element-plus/icons-vue'
+import type { AxiosRequestConfig } from 'axios'
 import { useSessionStore } from '../stores/session'
 import { MENU_LEVEL, useMenuStore } from '../stores/menu'
 import {
@@ -35,15 +36,20 @@ import {
   updateOrder,
   uploadOrderAttachment,
 } from '../api/data'
+import type { FilterParams, Order } from '../api/data'
 import { STORAGE_KEYS } from '../constants/storageKeys'
-import { dictMap } from '../constants/dict'
+import { DICTS, dictMap } from '../constants/dict'
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../constants/pagination'
 import { readJson, writeJson } from '../utils/storage'
 import { saveBlob, saveBlobResponse } from '../utils/download'
 import { buildImportErrorCsv } from '../utils/csv'
 import { formatAmount, formatNumber } from '../utils/intl'
 import { formatDateTime } from '../utils/format'
 import { useSavedFilters } from '../composables/useSavedFilters'
+import type { SavedFilterView } from '../composables/useSavedFilters'
 import { formDraftKey, useFormDraft } from '../composables/useFormDraft'
+import type { ImportErrorItem } from '../utils/csv'
+import type { DateTimeInput } from '../utils/format'
 import RecordTable from '../components/RecordTable.vue'
 import DictSelect from '../components/DictSelect.vue'
 import SavedFilterBar from '../components/SavedFilterBar.vue'
@@ -56,7 +62,14 @@ const router = useRouter()
 const session = useSessionStore()
 const menu = useMenuStore()
 const unauthorized = ref(false)
-const tableRef = ref(null)
+/** RecordTable 通过 defineExpose 暴露的方法。 */
+interface RecordTableInstance {
+  reload: () => Promise<void>
+  search: (filters?: Record<string, unknown>, page?: number) => Promise<void>
+  reloadAfterDelete: (deleted?: number) => Promise<void>
+  clearSelection: () => void
+}
+const tableRef = ref<RecordTableInstance | null>(null)
 const total = ref(0)
 const pageAmount = ref(0)
 const deletingId = ref('')
@@ -64,19 +77,19 @@ const exporting = ref(false)
 const importing = ref(false)
 const templateDownloading = ref(false)
 // 分页模式：pagination 保持页码分页；loadMore 使用 keyset 游标追加数据。
-const paginationMode = ref('pagination')
+const paginationMode = ref<'pagination' | 'loadMore'>('pagination')
 // 前端快速筛选：只过滤已加载的数据，不请求后端。
 const quickTerm = ref('')
 const quickFilterCount = ref({ shown: 0, total: 0 })
 
 const MENU_PATH = '/orders'
-// 后端订单状态枚举；标签颜色与文案统一由 DICTS.ORDER_STATUS 维护。
-const STATUS_OPTIONS = ['OPEN', 'SHIPPED', 'CLOSED']
+// 后端订单状态枚举由 DICTS.ORDER_STATUS 派生；标签颜色与文案也统一在那里维护。
+const STATUS_OPTIONS = DICTS.ORDER_STATUS.map((item) => item.value)
 const STATUS_MAP = dictMap('ORDER_STATUS')
 
 /* ---------------- 列设置（持久化） ---------------- */
 const COLUMN_KEYS = ['orderId', 'customerId', 'status', 'amount', 'createdAt', 'actions']
-const COLUMN_LABEL_KEYS = {
+const COLUMN_LABEL_KEYS: Record<string, string> = {
   orderId: 'orders.orderId',
   customerId: 'orders.customerId',
   status: 'orders.status',
@@ -85,14 +98,14 @@ const COLUMN_LABEL_KEYS = {
   actions: 'orders.action',
 }
 
-function loadVisibleColumns() {
-  const saved = readJson(STORAGE_KEYS.orderColumns, null)
+function loadVisibleColumns(): string[] {
+  const saved = readJson<string[] | null>(STORAGE_KEYS.orderColumns, null)
   if (!Array.isArray(saved)) return [...COLUMN_KEYS]
   const valid = saved.filter((key) => COLUMN_KEYS.includes(key))
   return valid.length ? valid : [...COLUMN_KEYS]
 }
 
-const visibleColumns = ref(loadVisibleColumns())
+const visibleColumns = ref<string[]>(loadVisibleColumns())
 watch(
   visibleColumns,
   (value) => writeJson(STORAGE_KEYS.orderColumns, value),
@@ -100,7 +113,7 @@ watch(
 )
 
 /** 列设置至少保留一列，避免表格变成空白。 */
-function handleColumnsChange(value) {
+function handleColumnsChange(value: Array<string | number | boolean>) {
   if (!value.length) visibleColumns.value = [COLUMN_KEYS[0]]
 }
 
@@ -116,17 +129,38 @@ const columns = computed(() =>
 )
 
 /* ---------------- 筛选 ---------------- */
-function createFilters() {
+/** 表单里的原始筛选值（输入框都是字符串）。 */
+interface OrderFilterForm {
+  status: string
+  customerId: string
+  orderId: string
+  minAmount: string
+  maxAmount: string
+}
+
+/** 只包含有值条件的查询参数。 */
+type OrderFilters = {
+  status?: string
+  customerId?: string
+  orderId?: string
+  minAmount?: number
+  maxAmount?: number
+}
+
+function createFilters(): OrderFilterForm {
   return { status: '', customerId: '', orderId: '', minAmount: '', maxAmount: '' }
 }
 
-const form = reactive(createFilters())
+const form = reactive<OrderFilterForm>(createFilters())
 
 /* ---------------- 保存的筛选视图 ---------------- */
 const { views: savedViews, save: saveView, remove: removeView } = useSavedFilters('orders')
 const appliedViewId = ref('')
 
-function filtersEqual(a, b) {
+function filtersEqual(
+  a: Record<string, unknown> | null | undefined,
+  b: Record<string, unknown> | null | undefined,
+) {
   return Object.keys(createFilters()).every(
     (key) => String(a?.[key] ?? '') === String(b?.[key] ?? ''),
   )
@@ -138,19 +172,19 @@ function syncAppliedView() {
   if (view && !filtersEqual(form, view.payload)) appliedViewId.value = ''
 }
 
-function handleSaveView(name) {
+function handleSaveView(name: string) {
   const view = saveView(name, { ...form })
   if (view) appliedViewId.value = view.id
   ElMessage.success(t('savedFilters.saved'))
 }
 
-function handleApplyView(view) {
+function handleApplyView(view: SavedFilterView) {
   Object.assign(form, createFilters(), view.payload || {})
   appliedViewId.value = view.id
   handleSearch()
 }
 
-async function handleRemoveView(view) {
+async function handleRemoveView(view: SavedFilterView) {
   try {
     await ElMessageBox.confirm(
       t('savedFilters.deleteConfirm', { name: view.name }),
@@ -170,21 +204,18 @@ async function handleRemoveView(view) {
 }
 
 /* ---------------- URL query 同步 ---------------- */
-const DEFAULT_PAGE_SIZE = 10
-const PAGE_SIZES = [10, 20, 50, 100]
-
-function queryString(value) {
+function queryString(value: unknown) {
   return typeof value === 'string' ? value : ''
 }
 
 /** URL 里的 page 从 1 开始，表格内部从 0 开始。 */
-function queryPage(value) {
-  const parsed = Number.parseInt(value, 10)
+function queryPage(value: unknown) {
+  const parsed = Number.parseInt(String(value ?? ''), 10)
   return Number.isFinite(parsed) && parsed > 0 ? parsed - 1 : 0
 }
 
-function querySize(value) {
-  const parsed = Number.parseInt(value, 10)
+function querySize(value: unknown) {
+  const parsed = Number.parseInt(String(value ?? ''), 10)
   return PAGE_SIZES.includes(parsed) ? parsed : DEFAULT_PAGE_SIZE
 }
 
@@ -209,7 +240,7 @@ const page = ref(0)
 const size = ref(DEFAULT_PAGE_SIZE)
 
 function buildQuery() {
-  const query = {}
+  const query: Record<string, string> = {}
   if (form.status) query.status = form.status
   const customerId = (form.customerId || '').trim()
   if (customerId) query.customerId = customerId
@@ -225,7 +256,7 @@ function buildQuery() {
   return query
 }
 
-function querySignature(query) {
+function querySignature(query: Record<string, unknown>) {
   return Object.keys(query)
     .filter((key) => query[key] !== undefined && query[key] !== null && query[key] !== '')
     .sort()
@@ -282,7 +313,12 @@ function handleEmptyAction() {
 }
 
 // config 由 RecordTable 传入（AbortController signal），用于取消过期请求。
-function load(page, size, filters, config) {
+function load(
+  page: number,
+  size: number,
+  filters: FilterParams,
+  config: AxiosRequestConfig = {},
+) {
   return fetchOrders(session.serverId, page, size, filters, config).catch((error) => {
     if (error?.response?.status === 403) unauthorized.value = true
     throw error
@@ -290,33 +326,40 @@ function load(page, size, filters, config) {
 }
 
 /** 加载更多模式：afterOrderId 为空表示第一页，否则从上一页的 nextCursor 继续。 */
-function loadMore(afterOrderId, size, filters, config) {
+function loadMore(
+  afterOrderId: string,
+  size: number,
+  filters: FilterParams,
+  config: AxiosRequestConfig = {},
+) {
   return fetchOrdersCursor(session.serverId, size, afterOrderId, filters, config).catch((error) => {
     if (error?.response?.status === 403) unauthorized.value = true
     throw error
   })
 }
 
-function toAmount(value) {
+function toAmount(value: unknown): number | undefined {
   if (value === '' || value === null || value === undefined) return undefined
   const amount = Number(value)
   return Number.isFinite(amount) ? amount : undefined
 }
 
 /** 只把有值的条件交给后端，空输入不参与查询。 */
-function normalizeFilters() {
-  const filters = {
+function normalizeFilters(): OrderFilters {
+  const filters: OrderFilters = {
     status: form.status || undefined,
     customerId: (form.customerId || '').trim() || undefined,
     orderId: (form.orderId || '').trim() || undefined,
     minAmount: toAmount(form.minAmount),
     maxAmount: toAmount(form.maxAmount),
   }
-  return Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== undefined))
+  return Object.fromEntries(
+    Object.entries(filters).filter(([, value]) => value !== undefined),
+  ) as OrderFilters
 }
 
 /** 金额区间校验：查询与导出共用，避免导出非法条件。 */
-function filtersValid(filters) {
+function filtersValid(filters: OrderFilters) {
   if (
     filters.minAmount !== undefined &&
     filters.maxAmount !== undefined &&
@@ -340,8 +383,8 @@ function handleSearch() {
 }
 
 /** 状态筛选变化后立即查询（与原先 el-select 的 change 行为一致）。 */
-function handleStatusChange(value) {
-  form.status = value ?? ''
+function handleStatusChange(value: string | number | boolean) {
+  form.status = value === undefined || value === null ? '' : String(value)
   handleSearch()
 }
 
@@ -360,12 +403,12 @@ function handleReset() {
 }
 
 /** 切换分页模式时页码失去意义，回到第一页。 */
-function handleModeChange(value) {
+function handleModeChange(value: unknown) {
   if (value === 'loadMore') page.value = 0
 }
 
 // 统计只基于后端已返回的数据：命中总数 + 当前页金额合计。
-function handleLoaded({ records, total: count }) {
+function handleLoaded({ records, total: count }: { records: Order[]; total: number }) {
   total.value = count
   pageAmount.value = records.reduce((sum, order) => {
     const amount = Number(order?.amount)
@@ -405,14 +448,14 @@ async function handleDownloadTemplate() {
 }
 
 /** 只接受 xlsx：accept 只是浏览器提示，选择文件后仍需校验。 */
-function beforeImport(file) {
+function beforeImport(file: File) {
   const valid = /\.xlsx$/i.test(file?.name || '')
   if (!valid) ElMessage.warning(t('orders.importInvalidFile'))
   return valid
 }
 
 /** 失败行导出为 CSV（带 BOM，Excel 打开中文不乱码）。 */
-function exportImportErrors(errors) {
+function exportImportErrors(errors: ImportErrorItem[]) {
   const headerLabels = Object.fromEntries(
     Object.entries(COLUMN_LABEL_KEYS).map(([key, labelKey]) => [key, t(labelKey)]),
   )
@@ -430,7 +473,7 @@ function exportImportErrors(errors) {
   return errors.length
 }
 
-async function handleImport(options) {
+async function handleImport(options: { file: File }) {
   importing.value = true
   try {
     const result = await importOrders(session.serverId, options.file)
@@ -440,7 +483,10 @@ async function handleImport(options) {
     if (failed > 0) ElMessage.warning(message)
     else ElMessage.success(message)
 
-    const errors = Array.isArray(result?.errors) ? result.errors.filter(Boolean) : []
+    // 后端 errors.values 的实际结构随导入实现而变（数组或对象），CSV 工具按对象字段处理。
+    const errors = Array.isArray(result?.errors)
+      ? (result.errors.filter(Boolean) as ImportErrorItem[])
+      : []
     if (errors.length) {
       const count = exportImportErrors(errors)
       if (count) ElMessage.info(t('orders.importErrorsExported', { count }))
@@ -454,15 +500,15 @@ async function handleImport(options) {
 }
 
 /* ---------------- 多选 / 批量删除 ---------------- */
-const selectedRows = ref([])
+const selectedRows = ref<Order[]>([])
 const batchDeleting = ref(false)
-const selectedIds = computed(() =>
+const selectedIds = computed<Array<string | number>>(() =>
   selectedRows.value
-    .map((row) => row?.orderId)
-    .filter((id) => id !== undefined && id !== null && id !== ''),
+    .map((row) => row?.orderId as string | number | undefined)
+    .filter((id): id is string | number => id !== undefined && id !== null && id !== ''),
 )
 
-function handleSelectionChange(rows) {
+function handleSelectionChange(rows: Order[]) {
   selectedRows.value = Array.isArray(rows) ? rows : []
 }
 
@@ -498,9 +544,9 @@ async function handleBatchDelete() {
 
 /* ---------------- 单条删除 ---------------- */
 /** 删除订单：二次确认后调用 BFF，成功刷新当前页；失败提示由拦截器负责。 */
-async function handleDelete(row) {
+async function handleDelete(row: Order) {
   const orderId = row?.orderId
-  if (orderId === undefined || orderId === null || orderId === '') return
+  if (orderId === undefined || orderId === null || String(orderId) === '') return
   try {
     await ElMessageBox.confirm(
       t('orders.deleteConfirm', { orderId }),
@@ -528,12 +574,31 @@ async function handleDelete(row) {
 }
 
 /* ---------------- 详情抽屉：历史 + 附件 ---------------- */
+/** 后端动态行（历史 / 附件）：字段名不固定，在边界处按 unknown 收窄。 */
+type DynamicRow = Record<string, unknown>
+/** 一条字段变更记录。 */
+interface HistoryChange {
+  field: string
+  oldValue: unknown
+  newValue: unknown
+}
+
+/** 依次取第一个非空字段，等价于原来的 `a || b || c` 链。 */
+function firstValue(row: DynamicRow | null | undefined, keys: string[]): unknown {
+  if (!row) return undefined
+  for (const key of keys) {
+    const value = row[key]
+    if (value) return value
+  }
+  return undefined
+}
+
 const detailVisible = ref(false)
-const detailRow = ref(null)
+const detailRow = ref<Order | null>(null)
 const historyLoading = ref(false)
 const historyError = ref('')
-const historyItems = ref([])
-const attachments = ref([])
+const historyItems = ref<DynamicRow[]>([])
+const attachments = ref<DynamicRow[]>([])
 const attachmentsLoading = ref(false)
 const attachmentError = ref('')
 const attachmentUploading = ref(false)
@@ -547,7 +612,7 @@ const attachmentPreviewName = ref('')
 
 const detailOrderId = computed(() => detailRow.value?.orderId ?? '')
 
-function openDetail(row) {
+function openDetail(row: Order) {
   detailRow.value = row
   detailVisible.value = true
   loadHistory()
@@ -555,8 +620,8 @@ function openDetail(row) {
 }
 
 /** 404 / 501 视为后端未提供该能力，其余按加载失败提示。 */
-function detailErrorText(error, unavailableKey, failedKey) {
-  const status = error?.response?.status
+function detailErrorText(error: unknown, unavailableKey: string, failedKey: string) {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status
   return status === 404 || status === 501 ? t(unavailableKey) : t(failedKey)
 }
 
@@ -605,73 +670,89 @@ async function loadAttachments() {
 }
 
 /* ---- 历史记录展示：兼容常见的字段命名 ---- */
-function historyTime(item) {
-  return (
-    item?.changedAt ||
-    item?.changeTime ||
-    item?.createdAt ||
-    item?.time ||
-    item?.operatedAt ||
-    item?.timestamp ||
-    ''
-  )
+/** 依次取第一个非 null/undefined 字段，等价于原来的 `a ?? b ?? c` 链。 */
+function firstDefined(row: DynamicRow | null | undefined, keys: string[]): unknown {
+  if (!row) return undefined
+  for (const key of keys) {
+    const value = row[key]
+    if (value !== undefined && value !== null) return value
+  }
+  return undefined
 }
 
-function historyTimeText(item) {
+function historyTime(item: DynamicRow): DateTimeInput {
+  const value = firstValue(item, [
+    'changedAt',
+    'changeTime',
+    'createdAt',
+    'time',
+    'operatedAt',
+    'timestamp',
+  ])
+  return typeof value === 'string' || typeof value === 'number' || value instanceof Date
+    ? value
+    : ''
+}
+
+function historyTimeText(item: DynamicRow): string {
   return formatDateTime(historyTime(item), locale.value)
 }
 
-function historyActor(item) {
-  return (
-    item?.operator ||
-    item?.operatorName ||
-    item?.changedBy ||
-    item?.updatedBy ||
-    item?.user ||
-    item?.userName ||
-    item?.createdBy ||
-    ''
+function historyActor(item: DynamicRow): string {
+  return String(
+    firstValue(item, [
+      'operator',
+      'operatorName',
+      'changedBy',
+      'updatedBy',
+      'user',
+      'userName',
+      'createdBy',
+    ]) ?? '',
   )
 }
 
-function historyAction(item) {
-  return item?.action || item?.operation || item?.changeType || item?.type || ''
+function historyAction(item: DynamicRow): string {
+  return String(firstValue(item, ['action', 'operation', 'changeType', 'type']) ?? '')
 }
 
-function historyActionLabel(item) {
+function historyActionLabel(item: DynamicRow): string {
   const action = historyAction(item)
   if (!action) return ''
-  const key = `orders.historyAction.${String(action).toUpperCase()}`
-  return te(key) ? t(key) : String(action)
+  const key = `orders.historyAction.${action.toUpperCase()}`
+  return te(key) ? t(key) : action
 }
 
-function historyFieldLabel(field) {
+function historyFieldLabel(field: unknown): string {
   if (!field) return ''
   const key = `orders.${field}`
   return te(key) ? t(key) : String(field)
 }
 
-function historyChanges(item) {
+function historyChanges(item: DynamicRow): HistoryChange[] {
   const raw = item?.changes || item?.details || item?.diff
   if (Array.isArray(raw)) {
-    return raw.map((change) => ({
-      field: change?.field || change?.name || change?.key || '',
-      oldValue: change?.oldValue ?? change?.before ?? change?.from ?? '',
-      newValue: change?.newValue ?? change?.after ?? change?.to ?? '',
-    }))
+    return raw.map((change) => {
+      const entry = (change ?? {}) as DynamicRow
+      return {
+        field: String(firstValue(entry, ['field', 'name', 'key']) ?? ''),
+        oldValue: firstDefined(entry, ['oldValue', 'before', 'from']) ?? '',
+        newValue: firstDefined(entry, ['newValue', 'after', 'to']) ?? '',
+      }
+    })
   }
-  const field = item?.field || item?.fieldName || item?.column || ''
+  const field = firstValue(item, ['field', 'fieldName', 'column'])
   if (!field) return []
   return [
     {
-      field,
-      oldValue: item?.oldValue ?? item?.before ?? '',
-      newValue: item?.newValue ?? item?.after ?? '',
+      field: String(field),
+      oldValue: firstDefined(item, ['oldValue', 'before']) ?? '',
+      newValue: firstDefined(item, ['newValue', 'after']) ?? '',
     },
   ]
 }
 
-function historyTitle(item) {
+function historyTitle(item: DynamicRow): string {
   const action = historyActionLabel(item)
   if (action) return action
   const fields = historyChanges(item)
@@ -680,34 +761,30 @@ function historyTitle(item) {
   return fields.length ? fields.join(', ') : t('orders.historyChanged')
 }
 
-function historyItemType(item) {
-  const action = String(historyAction(item)).toUpperCase()
+function historyItemType(item: DynamicRow): string {
+  const action = historyAction(item).toUpperCase()
   if (action.includes('DELETE')) return 'danger'
   if (action.includes('CREATE') || action.includes('ADD')) return 'success'
   return 'primary'
 }
 
-function displayValue(value) {
+function displayValue(value: unknown): string {
   return value === null || value === undefined || value === '' ? '-' : String(value)
 }
 
 /* ---- 附件 ---- */
-function attachmentId(row) {
-  return row?.id ?? row?.attachmentId ?? row?.attId ?? row?.fileId ?? ''
+function attachmentId(row: DynamicRow): string {
+  return String(firstDefined(row, ['id', 'attachmentId', 'attId', 'fileId']) ?? '')
 }
 
-function attachmentName(row) {
-  return (
-    row?.fileName ||
-    row?.filename ||
-    row?.originalName ||
-    row?.name ||
-    `#${attachmentId(row)}`
+function attachmentName(row: DynamicRow): string {
+  return String(
+    firstValue(row, ['fileName', 'filename', 'originalName', 'name']) ?? `#${attachmentId(row)}`,
   )
 }
 
-function attachmentSize(row) {
-  const size = Number(row?.size ?? row?.fileSize)
+function attachmentSize(row: DynamicRow): string {
+  const size = Number(firstDefined(row, ['size', 'fileSize']))
   if (!Number.isFinite(size)) return '-'
   const units = ['B', 'KB', 'MB', 'GB']
   let value = size
@@ -721,16 +798,19 @@ function attachmentSize(row) {
   }`
 }
 
-function attachmentUploadedAt(row) {
-  return row?.uploadedAt || row?.createdAt || row?.uploadTime || ''
+function attachmentUploadedAt(row: DynamicRow): DateTimeInput {
+  const value = firstValue(row, ['uploadedAt', 'createdAt', 'uploadTime'])
+  return typeof value === 'string' || typeof value === 'number' || value instanceof Date
+    ? value
+    : ''
 }
 
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|svg)$/i
 
 /** 可内联预览的附件类型：image/* 与 PDF，其余保持下载。 */
-function attachmentKind(row) {
+function attachmentKind(row: DynamicRow): string {
   const mime = String(
-    row?.mimeType || row?.contentType || row?.fileType || row?.type || '',
+    firstValue(row, ['mimeType', 'contentType', 'fileType', 'type']) ?? '',
   ).toLowerCase()
   if (mime.startsWith('image/')) return 'image'
   if (mime === 'application/pdf') return 'pdf'
@@ -740,9 +820,9 @@ function attachmentKind(row) {
   return ''
 }
 
-function imageMime(name) {
-  const ext = String(name).toLowerCase().split('.').pop()
-  const types = {
+function imageMime(name: string): string {
+  const ext = String(name).toLowerCase().split('.').pop() ?? ''
+  const types: Record<string, string> = {
     jpg: 'image/jpeg',
     jpeg: 'image/jpeg',
     png: 'image/png',
@@ -760,7 +840,7 @@ function revokeAttachmentPreview() {
 }
 
 /** 图片 / PDF 先用 blob 生成对象 URL 内联预览；其他类型直接下载。 */
-async function handleAttachmentPreview(row) {
+async function handleAttachmentPreview(row: DynamicRow) {
   const id = attachmentId(row)
   const orderId = detailOrderId.value
   const kind = attachmentKind(row)
@@ -801,7 +881,7 @@ watch(attachmentPreviewVisible, (visible) => {
 })
 onBeforeUnmount(revokeAttachmentPreview)
 
-async function handleAttachmentUpload(options) {
+async function handleAttachmentUpload(options: { file: File }) {
   const orderId = detailOrderId.value
   if (!orderId) return
   attachmentUploading.value = true
@@ -816,7 +896,7 @@ async function handleAttachmentUpload(options) {
   }
 }
 
-async function handleAttachmentDownload(row) {
+async function handleAttachmentDownload(row: DynamicRow) {
   const id = attachmentId(row)
   const orderId = detailOrderId.value
   if (!id || !orderId) return
@@ -831,7 +911,7 @@ async function handleAttachmentDownload(row) {
   }
 }
 
-async function handleAttachmentDelete(row) {
+async function handleAttachmentDelete(row: DynamicRow) {
   const id = attachmentId(row)
   const orderId = detailOrderId.value
   if (!id || !orderId) return
@@ -865,7 +945,18 @@ const editVisible = ref(false)
 const editSaving = ref(false)
 const editDraftReady = ref(false)
 const editFormRef = ref()
-const editForm = reactive({ orderId: '', status: 'OPEN', amount: null, customerId: null })
+interface EditForm {
+  orderId: string | number
+  status: string
+  amount: number | null
+  customerId: number | null
+}
+const editForm = reactive<EditForm>({
+  orderId: '',
+  status: 'OPEN',
+  amount: null,
+  customerId: null,
+})
 
 // 草稿按订单号隔离：关闭对话框后未提交的修改仍可恢复。
 const editDraftKey = computed(() =>
@@ -882,12 +973,12 @@ const editRules = computed(() => ({
   customerId: [{ required: true, message: t('orders.customerRequired'), trigger: 'blur' }],
 }))
 
-function toNumberOrNull(value) {
+function toNumberOrNull(value: unknown): number | null {
   const number = Number(value)
   return Number.isFinite(number) ? number : null
 }
 
-function openEdit(row) {
+function openEdit(row: Order) {
   editDraftReady.value = false
   editForm.orderId = row?.orderId ?? ''
   editForm.status = row?.status || 'OPEN'
@@ -925,7 +1016,7 @@ async function handleEditSave() {
 }
 
 /* ---------------- 展示辅助 ---------------- */
-function statusLabel(status) {
+function statusLabel(status: string) {
   if (!status) return '-'
   const key = `orders.statusValue.${status}`
   return te(key) ? t(key) : status

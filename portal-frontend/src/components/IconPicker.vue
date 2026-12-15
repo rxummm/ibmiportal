@@ -1,18 +1,26 @@
-<script setup>
+<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import type { Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as ElementPlusIcons from '@element-plus/icons-vue'
 import { CircleClose, Search } from '@element-plus/icons-vue'
 
 // 图标选择器：v-model 绑定图标名，弹层内支持搜索与网格选择。
 // 图标名即 @element-plus/icons-vue 的导出名（如 "Folder"），与后端菜单 icon 字段一致。
-const props = defineProps({
-  modelValue: { type: String, default: '' },
-})
+const props = withDefaults(
+  defineProps<{
+    modelValue?: string
+  }>(),
+  { modelValue: '' },
+)
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+}>()
 const { t } = useI18n()
 
+// 图标集合的键是运行时字符串，这里收窄为可索引的记录。
+const icons = ElementPlusIcons as unknown as Record<string, Component>
 const iconNames = Object.keys(ElementPlusIcons).sort()
 const visible = ref(false)
 const keyword = ref('')
@@ -23,23 +31,23 @@ const filtered = computed(() => {
   return iconNames.filter((name) => name.toLowerCase().includes(term))
 })
 
-const currentIcon = computed(() => ElementPlusIcons[props.modelValue] || null)
+const currentIcon = computed(() => icons[props.modelValue] || null)
 
 // 关闭弹层时清空搜索词，下次打开从完整列表开始。
 watch(visible, (value) => {
   if (!value) keyword.value = ''
 })
 
-function iconOf(name) {
-  return ElementPlusIcons[name]
+function iconOf(name: string): Component | undefined {
+  return icons[name]
 }
 
-function select(name) {
+function select(name: string): void {
   emit('update:modelValue', name)
   visible.value = false
 }
 
-function clear() {
+function clear(): void {
   emit('update:modelValue', '')
 }
 </script>

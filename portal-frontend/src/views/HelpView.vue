@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -12,12 +12,16 @@ defineOptions({ name: 'help' })
 const { t } = useI18n()
 
 // 编辑器实例必须用 shallowRef，深层响应式会破坏 wangEditor 内部状态。
-const editorRef = shallowRef(null)
+// wangEditor 的类型不完整（见 src/types/wangeditor.d.ts），这里只声明用到的 destroy。
+interface EditorInstance {
+  destroy: () => void
+}
+const editorRef = shallowRef<EditorInstance | null>(null)
 const valueHtml = ref(readString(STORAGE_KEYS.helpContent, ''))
 const toolbarConfig = {}
 const editorConfig = { placeholder: t('help.editorPlaceholder') }
 
-function handleCreated(editor) {
+function handleCreated(editor: EditorInstance) {
   editorRef.value = editor
 }
 

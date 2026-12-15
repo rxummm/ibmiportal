@@ -1,26 +1,34 @@
-<script setup>
+<script setup lang="ts">
 // 通用分页条：对外统一使用 0 起页码，与后端 PageResult / useTablePage 保持一致。
 // 展示时转换为 Element Plus 需要的 1 起页码。
-defineProps({
-  /** 总记录数 */
-  total: { type: Number, default: 0 },
-  /** 当前页（0 开始） */
-  page: { type: Number, default: 0 },
-  /** 每页条数 */
-  size: { type: Number, default: 10 },
-  /** 可选的每页条数 */
-  pageSizes: { type: Array, default: () => [10, 20, 50, 100] },
-})
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../constants/pagination'
 
-const emit = defineEmits(['update:page', 'update:size'])
+withDefaults(
+  defineProps<{
+    /** 总记录数 */
+    total?: number
+    /** 当前页（0 开始） */
+    page?: number
+    /** 每页条数 */
+    size?: number
+    /** 可选的每页条数 */
+    pageSizes?: number[]
+  }>(),
+  { total: 0, page: 0, size: DEFAULT_PAGE_SIZE, pageSizes: () => [...PAGE_SIZES] },
+)
+
+const emit = defineEmits<{
+  'update:page': [page: number]
+  'update:size': [size: number]
+}>()
 
 /** el-pagination 的 current-change 是 1 起页码，转回 0 起。 */
-function handleCurrentChange(value) {
+function handleCurrentChange(value: number): void {
   emit('update:page', value - 1)
 }
 
 /** 每页条数变化后回到第一页，避免停留在越界页。 */
-function handleSizeChange(value) {
+function handleSizeChange(value: number): void {
   emit('update:size', value)
   emit('update:page', 0)
 }

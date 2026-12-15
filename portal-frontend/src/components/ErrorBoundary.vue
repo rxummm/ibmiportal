@@ -1,9 +1,9 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onErrorCaptured, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
-const error = ref(null)
+const error = ref<unknown>(null)
 const errorInfo = ref('')
 
 // 捕获子树（router-view）里的渲染 / 生命周期错误，统一展示友好错误页。
@@ -15,17 +15,17 @@ onErrorCaptured((err, _instance, info) => {
 })
 
 const details = computed(() => {
-  const value = error.value
+  const value = error.value as { stack?: string; message?: string } | null
   if (!value) return ''
   return value.stack || value.message || String(value)
 })
 
-function reload() {
+function reload(): void {
   window.location.reload()
 }
 
 /** 重试：清除错误状态后重新渲染当前路由组件。 */
-function retry() {
+function retry(): void {
   error.value = null
   errorInfo.value = ''
 }

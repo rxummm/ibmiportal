@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Refresh } from '@element-plus/icons-vue'
@@ -11,7 +11,9 @@ import {
   fetchSystemInfo,
   fetchTables,
 } from '../api/data'
+import type { SystemInfo } from '../api/data'
 import { fetchCalendar } from '../api/calendar'
+import type { CalendarEntry } from '../api/calendar'
 import { DAY_TYPE, endOfMonth, startOfMonth, toDateKey } from '../utils/calendar'
 import { formatDateTime } from '../utils/format'
 import { chartAxisColor, chartPalette, chartTextColor } from '../utils/chart'
@@ -25,7 +27,7 @@ const menu = useMenuStore()
 
 /* ---------------- 系统信息 ---------------- */
 
-const SYSTEM_LABELS = {
+const SYSTEM_LABELS: Record<string, string> = {
   serverId: 'monitor.system.serverId',
   databaseProduct: 'monitor.system.databaseProduct',
   databaseVersion: 'monitor.system.databaseVersion',
@@ -33,34 +35,37 @@ const SYSTEM_LABELS = {
   driverVersion: 'monitor.system.driverVersion',
 }
 
-const systemInfo = ref({})
+const systemInfo = ref<SystemInfo>({})
 const systemError = ref(false)
 const systemLoading = ref(false)
 
 const systemEntries = computed(() => Object.entries(systemInfo.value || {}))
 
-function systemLabel(key) {
+function systemLabel(key: string) {
   const labelKey = SYSTEM_LABELS[key]
   return labelKey && te(labelKey) ? t(labelKey) : key
 }
 
 /* ---------------- 库 / 表 ---------------- */
 
-const libraries = ref([])
+const libraries = ref<string[]>([])
 const librariesError = ref(false)
 const selectedLibrary = ref('')
-const tables = ref([])
+const tables = ref<string[]>([])
 const tablesError = ref(false)
 const tablesLoading = ref(false)
 
 /* ---------------- 业务总量 ---------------- */
 
-const totals = reactive({ orders: null, customers: null })
+const totals = reactive<{ orders: number | null; customers: number | null }>({
+  orders: null,
+  customers: null,
+})
 const totalsError = ref(false)
 
 /* ---------------- 日历同步 ---------------- */
 
-const calendarRecords = ref([])
+const calendarRecords = ref<CalendarEntry[]>([])
 const calendarError = ref(false)
 
 const calendarStats = computed(() => {
@@ -81,10 +86,10 @@ const lastSyncedAt = computed(() => {
   let latest = ''
   let latestTime = 0
   for (const record of calendarRecords.value) {
-    const time = Date.parse(record?.syncedAt)
+    const time = Date.parse(record?.syncedAt ?? '')
     if (Number.isFinite(time) && time > latestTime) {
       latestTime = time
-      latest = record.syncedAt
+      latest = record.syncedAt ?? ''
     }
   }
   return latest

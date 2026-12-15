@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -20,7 +20,17 @@ const PAGE_SIZE = 10
 const panelVisible = ref(false)
 const unreadCount = ref(0)
 
-const items = ref([])
+/** 归一化后的通知条目。 */
+interface NotificationItem {
+  id?: string | number
+  title: string
+  content: string
+  link: string
+  createdAt: string | number
+  read: boolean
+}
+
+const items = ref<NotificationItem[]>([])
 const page = ref(0)
 const total = ref(0)
 const loading = ref(false)
@@ -34,12 +44,16 @@ const hasUnread = computed(
   () => unreadCount.value > 0 || items.value.some((item) => !item.read),
 )
 
+/** 后端动态行：列名与值都不固定，边界处按 unknown 收窄。 */
+type DynamicRow = Record<string, unknown>
+
 /* 后端列名可能是大写、下划线或驼峰，统一做大小写/下划线无关匹配。 */
-function field(row, ...names) {
+function field(row: DynamicRow | null | undefined, ...names: string[]): unknown {
   if (!row || typeof row !== 'object') return undefined
   const keys = Object.keys(row)
   for (const name of names) {
-    if (row[name] !== undefined && row[name] !== null) return row[name]
+    const value = row[name]
+    if (value !== undefined && value !== null) return value
     const target = name.replace(/_/g, '').toUpperCase()
     const key = keys.find((item) => item.replace(/_/g, '').toUpperCase() === target)
     if (key !== undefined && row[key] !== undefined && row[key] !== null) return row[key]
@@ -48,29 +62,32 @@ function field(row, ...names) {
 }
 
 /* READ_FLAG 可能是 0/1、Y/N、true/false 或 READ/UNREAD。 */
-function isReadFlag(value) {
+function isReadFlag(value: unknown): boolean {
   if (value === true || value === 1) return true
   if (value === false || value === 0 || value === null || value === undefined) return false
   const text = String(value).trim().toUpperCase()
   return ['1', 'Y', 'YES', 'TRUE', 'READ', 'R'].includes(text)
 }
 
-function normalizeItem(raw) {
+function normalizeItem(raw: DynamicRow): NotificationItem {
+  const id = field(raw, 'ID')
+  const createdAt = field(raw, 'CREATED_AT', 'CREATEDAT')
   return {
-    id: field(raw, 'ID'),
+    id: typeof id === 'string' || typeof id === 'number' ? id : undefined,
     title: String(field(raw, 'TITLE') ?? ''),
     content: String(field(raw, 'CONTENT') ?? ''),
     link: String(field(raw, 'LINK') ?? ''),
-    createdAt: field(raw, 'CREATED_AT', 'CREATEDAT') ?? '',
+    createdAt:
+      typeof createdAt === 'string' || typeof createdAt === 'number' ? createdAt : '',
     read: isReadFlag(field(raw, 'READ_FLAG', 'READ')),
   }
 }
 
-function formatTime(value) {
+function formatTime(value: string | number): string {
   return formatDateTime(value, locale.value)
 }
 
-async function loadUnreadCount() {
+async function loadUnreadCount(): Promise<void> {
   try {
     unreadCount.value = await fetchUnreadCount()
   } catch {
@@ -78,7 +95,7 @@ async function loadUnreadCount() {
   }
 }
 
-async function loadList(reset = false) {
+async function loadList(reset = false): Promise<void> {
   if (!reset && (loadingMore.value || !hasMore.value)) return
 
   if (reset) {
@@ -95,12 +112,12 @@ async function loadList(reset = false) {
   try {
     const nextPage = reset ? 0 : page.value + 1
     const data = await fetchNotifications({ page: nextPage, size: PAGE_SIZE })
-    const rows = Array.isArray(data.content)
+    const rows: DynamicRow[] = Array.isArray(data.content)
       ? data.content
       : Array.isArray(data.CONTENT)
-        ? data.CONTENT
+        ? (data.CONTENT as DynamicRow[])
         : Array.isArray(data.items)
-          ? data.items
+          ? (data.items as DynamicRow[])
           : []
     const normalized = rows.map(normalizeItem)
     items.value = reset ? normalized : [...items.value, ...normalized]
@@ -116,19 +133,19 @@ async function loadList(reset = false) {
   }
 }
 
-function handlePanelShow() {
+function handlePanelShow(): void {
   loadList(true)
 }
 
-function loadMore() {
+function loadMore(): void {
   loadList(false)
 }
 
-function isInternalLink(link) {
+function isInternalLink(link: string): boolean {
   return link.startsWith('/') && !link.startsWith('//')
 }
 
-async function handleItemClick(item) {
+async function handleItemClick(item: NotificationItem): Promise<void> {
   if (!item.read && item.id !== undefined && item.id !== null) {
     try {
       await markNotificationRead(item.id)
@@ -144,7 +161,7 @@ async function handleItemClick(item) {
   }
 }
 
-async function handleMarkAll() {
+async function handleMarkAll(): Promise<void> {
   if (markingAll.value || !hasUnread.value) return
   markingAll.value = true
   try {
@@ -159,12 +176,12 @@ async function handleMarkAll() {
 }
 
 /* ---------------- SSE 实时通知 ---------------- */
-function handleStreamUnread(count) {
+function handleStreamUnread(count: number): void {
   unreadCount.value = count
 }
 
 /** 新通知插到列表顶部，按 id 去重，避免重置已加载的分页。 */
-function prependNotification(item) {
+function prependNotification(item: NotificationItem): void {
   if (item.id !== undefined && item.id !== null) {
     if (items.value.some((entry) => entry.id === item.id)) return
   }
@@ -172,7 +189,7 @@ function prependNotification(item) {
   total.value += 1
 }
 
-function handleStreamNotification(raw) {
+function handleStreamNotification(raw: Record<string, unknown>): void {
   const item = normalizeItem(raw)
   if (!item.read) unreadCount.value += 1
   if (panelVisible.value) prependNotification(item)

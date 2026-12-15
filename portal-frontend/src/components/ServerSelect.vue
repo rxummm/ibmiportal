@@ -1,18 +1,36 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-const props = defineProps({
-  modelValue: { type: String, default: '' },
-  /** [{ serverId, description? }] */
-  options: { type: Array, default: () => [] },
-  loading: { type: Boolean, default: false },
-  disabled: { type: Boolean, default: false },
-  placeholder: { type: String, default: '' },
-  emptyText: { type: String, default: '' },
-})
+/** 服务器选项。 */
+interface ServerSelectOption {
+  serverId: string
+  description?: string
+}
 
-const emit = defineEmits(['update:modelValue'])
+const props = withDefaults(
+  defineProps<{
+    modelValue?: string
+    /** [{ serverId, description? }] */
+    options?: ServerSelectOption[]
+    loading?: boolean
+    disabled?: boolean
+    placeholder?: string
+    emptyText?: string
+  }>(),
+  {
+    modelValue: '',
+    options: () => [],
+    loading: false,
+    disabled: false,
+    placeholder: '',
+    emptyText: '',
+  },
+)
+
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+}>()
 const { t } = useI18n()
 
 const resolvedPlaceholder = computed(() => props.placeholder || t('server.selectPlaceholder'))

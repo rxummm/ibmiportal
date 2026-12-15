@@ -1,55 +1,126 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search } from '@element-plus/icons-vue'
 import TableDensitySelect from './TableDensitySelect.vue'
 import { useTablePreferences } from '../composables/useTablePreferences'
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../constants/pagination'
 
 // 实体分页表格：列可由调用方显式声明，也可由第一条记录动态推导；
 // 表头优先用 i18n（<namespace>.<field>），单元格可用 #cell-<field> 插槽自定义。
-const props = defineProps({
-  /** (page, size, filters) => Promise<{ records, total }> */
-  load: { type: Function, required: true },
-  labelNamespace: { type: String, required: true },
-  pageSize: { type: Number, default: 10 },
-  /** 显式列：['orderId'] 或 [{ key, label?, width?, minWidth? }]；缺省时按首条记录推导 */
-  columns: { type: Array, default: null },
-  /** 是否显示多选列（批量操作场景按需开启） */
-  selectable: { type: Boolean, default: false },
-  /** 分页模式：'pagination' 页码分页（默认）；'loadMore' keyset 游标 + 加载更多 */
-  mode: {
-    type: String,
-    default: 'pagination',
-    validator: (value) => ['pagination', 'loadMore'].includes(value),
-  },
-  /** 加载更多模式的加载器：(afterOrderId, size, filters) => Promise<{ records, hasMore, nextCursor }> */
-  loadMore: { type: Function, default: null },
-  /** 是否显示“在当前结果中筛选”输入框 */
-  quickFilter: { type: Boolean, default: true },
-  /** 受控页码（0 开始）；提供后翻页通过 update:page 回传，便于与 URL 同步 */
-  page: { type: Number, default: null },
-  /** 受控每页条数；提供后改页大小通过 update:size 回传 */
-  size: { type: Number, default: null },
-  /** 首次加载使用的筛选条件（例如从 URL 恢复） */
-  initialFilters: { type: Object, default: null },
-  /** 外部快速筛选词：传入时隐藏内部输入框（输入框放在父级工具栏） */
-  filterTerm: { type: String, default: null },
-  /** 列宽 / 行密度持久化的表格标识；提供后显示行密度切换 */
-  tableId: { type: String, default: '' },
-})
 
-const emit = defineEmits(['loaded', 'selection-change', 'update:page', 'update:size', 'filtered-count'])
+/** 表格行：后端字段动态，单元格值类型不固定。 */
+type TableRow = Record<string, any>
+
+/** 显式列声明。 */
+interface ColumnInput {
+  key: string
+  label?: string
+  width?: number
+  minWidth?: number
+  align?: string
+  showOverflowTooltip?: boolean
+}
+
+/** 归一化后的列。 */
+interface NormalizedColumn {
+  key: string
+  label: string
+  width?: number
+  minWidth: number
+  align?: string
+  showOverflowTooltip: boolean
+}
+
+/** 分页加载结果。 */
+interface LoadResult {
+  records: TableRow[]
+  total: number
+}
+
+/** keyset 加载更多结果。 */
+interface LoadMoreResult {
+  records: TableRow[]
+  hasMore?: boolean
+  nextCursor?: string
+}
+
+type LoadFn = (
+  page: number,
+  size: number,
+  filters: Record<string, any>,
+  options: { signal: AbortSignal },
+) => Promise<LoadResult>
+
+type LoadMoreFn = (
+  afterOrderId: string,
+  size: number,
+  filters: Record<string, any>,
+  options: { signal: AbortSignal },
+) => Promise<LoadMoreResult>
+
+const props = withDefaults(
+  defineProps<{
+    /** (page, size, filters) => Promise<{ records, total }> */
+    load: LoadFn
+    labelNamespace: string
+    pageSize?: number
+    /** 显式列：['orderId'] 或 [{ key, label?, width?, minWidth? }]；缺省时按首条记录推导 */
+    columns?: Array<string | ColumnInput> | null
+    /** 是否显示多选列（批量操作场景按需开启） */
+    selectable?: boolean
+    /** 分页模式：'pagination' 页码分页（默认）；'loadMore' keyset 游标 + 加载更多 */
+    mode?: 'pagination' | 'loadMore'
+    /** 加载更多模式的加载器：(afterOrderId, size, filters) => Promise<{ records, hasMore, nextCursor }> */
+    loadMore?: LoadMoreFn | null
+    /** 是否显示“在当前结果中筛选”输入框 */
+    quickFilter?: boolean
+    /** 受控页码（0 开始）；提供后翻页通过 update:page 回传，便于与 URL 同步 */
+    page?: number | null
+    /** 受控每页条数；提供后改页大小通过 update:size 回传 */
+    size?: number | null
+    /** 首次加载使用的筛选条件（例如从 URL 恢复） */
+    initialFilters?: Record<string, any> | null
+    /** 外部快速筛选词：传入时隐藏内部输入框（输入框放在父级工具栏） */
+    filterTerm?: string | null
+    /** 列宽 / 行密度持久化的表格标识；提供后显示行密度切换 */
+    tableId?: string
+  }>(),
+  {
+    pageSize: DEFAULT_PAGE_SIZE,
+    columns: null,
+    selectable: false,
+    mode: 'pagination',
+    loadMore: null,
+    quickFilter: true,
+    page: null,
+    size: null,
+    initialFilters: null,
+    filterTerm: null,
+    tableId: '',
+  },
+)
+
+const emit = defineEmits<{
+  loaded: [payload: { records: TableRow[]; total: number }]
+  'selection-change': [rows: TableRow[]]
+  'update:page': [page: number]
+  'update:size': [size: number]
+  'filtered-count': [payload: { shown: number; total: number }]
+}>()
 
 const { t, te } = useI18n()
-const tableRef = ref()
+const tableRef = ref<{ clearSelection: () => void } | null>(null)
 const loading = ref(false)
 const failed = ref(false)
-const records = ref([])
+const records = ref<TableRow[]>([])
 const total = ref(0)
 const page = ref(props.page ?? 0)
 const size = ref(props.size ?? props.pageSize)
 // 当前生效的查询条件：翻页 / 改每页条数时继续沿用，只有 search() 才会替换。
-const activeFilters = ref(props.initialFilters ? { ...props.initialFilters } : {})
+const activeFilters = ref<Record<string, any>>(
+  props.initialFilters ? { ...props.initialFilters } : {},
+)
 // 加载更多模式的游标状态：nextCursor 为空表示还没有下一页。
 const hasMore = ref(false)
 const nextCursor = ref('')
@@ -59,8 +130,8 @@ const quickTerm = ref('')
 // 搜索输入防抖：输入停止 300ms 后才重新过滤，避免长列表逐字抖动。
 const DEBOUNCE_MS = 300
 const rawTerm = computed(() => (props.filterTerm === null ? quickTerm.value : props.filterTerm))
-const debouncedTerm = ref(rawTerm.value)
-let debounceTimer = null
+const debouncedTerm = ref(rawTerm.value ?? '')
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
 watch(rawTerm, (value) => {
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
@@ -74,7 +145,7 @@ const effectiveTerm = computed(() => debouncedTerm.value)
 // 列宽 / 行密度偏好（按 tableId 持久化）。
 const { density, columnWidth, handleHeaderDragend } = useTablePreferences(props.tableId)
 
-const visibleRecords = computed(() => {
+const visibleRecords = computed<TableRow[]>(() => {
   const term = effectiveTerm.value.trim().toLowerCase()
   if (!term) return records.value
   const tokens = term.split(/\s+/)
@@ -84,11 +155,15 @@ const visibleRecords = computed(() => {
   })
 })
 
-watch(visibleRecords, (rows) => {
-  emit('filtered-count', { shown: rows.length, total: records.value.length })
-}, { immediate: true })
+watch(
+  visibleRecords,
+  (rows) => {
+    emit('filtered-count', { shown: rows.length, total: records.value.length })
+  },
+  { immediate: true },
+)
 
-function normalizeColumn(column) {
+function normalizeColumn(column: ColumnInput): NormalizedColumn {
   const i18nKey = `${props.labelNamespace}.${column.key}`
   return {
     key: column.key,
@@ -100,7 +175,7 @@ function normalizeColumn(column) {
   }
 }
 
-const columns = computed(() => {
+const columns = computed<NormalizedColumn[]>(() => {
   if (Array.isArray(props.columns) && props.columns.length) {
     return props.columns.map((column) =>
       normalizeColumn(typeof column === 'string' ? { key: column } : column),
@@ -113,37 +188,39 @@ const columns = computed(() => {
 
 /* ---------------- 请求取消 ---------------- */
 // 每次加载都取消上一次请求；序号兜底防止忽略 signal 的加载器把旧结果写回。
-let requestController = null
+let requestController: AbortController | null = null
 let requestSeq = 0
 
-function beginRequest() {
+function beginRequest(): { signal: AbortSignal; seq: number } {
   requestController?.abort()
   requestController = new AbortController()
   return { signal: requestController.signal, seq: ++requestSeq }
 }
 
-function isCurrent(seq) {
+function isCurrent(seq: number): boolean {
   return seq === requestSeq
 }
 
-function isCanceled(error, signal) {
+function isCanceled(error: unknown, signal: AbortSignal): boolean {
+  const err = error as { code?: string; name?: string } | null
   return (
     signal.aborted ||
-    error?.code === 'ERR_CANCELED' ||
-    error?.name === 'CanceledError' ||
-    error?.name === 'AbortError'
+    err?.code === 'ERR_CANCELED' ||
+    err?.name === 'CanceledError' ||
+    err?.name === 'AbortError'
   )
 }
 
 /** 加载更多模式：afterOrderId 为空表示第一页；append 为 true 时追加到现有数据。 */
-async function loadMorePage(afterOrderId, append) {
-  if (typeof props.loadMore !== 'function') return
+async function loadMorePage(afterOrderId: string, append: boolean): Promise<void> {
+  const loadMore = props.loadMore
+  if (typeof loadMore !== 'function') return
   const { signal, seq } = beginRequest()
   if (append) loadingMore.value = true
   else loading.value = true
   failed.value = false
   try {
-    const result = await props.loadMore(afterOrderId, size.value, activeFilters.value, { signal })
+    const result = await loadMore(afterOrderId, size.value, activeFilters.value, { signal })
     if (!isCurrent(seq)) return
     const items = Array.isArray(result?.records) ? result.records : []
     records.value = append ? [...records.value, ...items] : items
@@ -167,7 +244,7 @@ async function loadMorePage(afterOrderId, append) {
   }
 }
 
-async function reload() {
+async function reload(): Promise<void> {
   if (props.mode === 'loadMore') return loadMorePage('', false)
   const { signal, seq } = beginRequest()
   loading.value = true
@@ -193,7 +270,7 @@ async function reload() {
 }
 
 /** 应用新的筛选条件并从指定页重新查询（切换筛选时重置游标）。 */
-function search(filters = {}, targetPage = 0) {
+function search(filters: Record<string, any> = {}, targetPage = 0): Promise<void> {
   activeFilters.value = { ...filters }
   page.value = targetPage
   emit('update:page', page.value)
@@ -203,7 +280,7 @@ function search(filters = {}, targetPage = 0) {
 }
 
 /** 加载更多模式：把 nextCursor 作为 afterOrderId 追加下一页。 */
-function appendMore() {
+function appendMore(): Promise<void> | undefined {
   if (!hasMore.value || loadingMore.value || nextCursor.value === '') return
   return loadMorePage(nextCursor.value, true)
 }
@@ -237,13 +314,13 @@ watch(
   },
 )
 
-function handlePageChange(value) {
+function handlePageChange(value: number): void {
   page.value = value - 1
   emit('update:page', page.value)
   reload()
 }
 
-function handleSizeChange(value) {
+function handleSizeChange(value: number): void {
   size.value = value
   page.value = 0
   emit('update:size', value)
@@ -252,7 +329,7 @@ function handleSizeChange(value) {
 }
 
 /** 删除后刷新：当前页只剩被删记录时回退一页，避免停在空页；加载更多模式直接从头拉取。 */
-function reloadAfterDelete(deleted = 1) {
+function reloadAfterDelete(deleted = 1): Promise<void> {
   if (props.mode === 'loadMore') return reload()
   if (records.value.length <= deleted && page.value > 0) {
     page.value -= 1
@@ -261,17 +338,17 @@ function reloadAfterDelete(deleted = 1) {
   return reload()
 }
 
-function handleSelectionChange(rows) {
+function handleSelectionChange(rows: TableRow[]): void {
   emit('selection-change', rows)
 }
 
 /** 供批量操作完成后主动清空勾选。 */
-function clearSelection() {
+function clearSelection(): void {
   tableRef.value?.clearSelection()
 }
 
 /** 已保存列宽时不再设置 min-width，避免两者同时生效。 */
-function columnMinWidth(column) {
+function columnMinWidth(column: NormalizedColumn): number | undefined {
   if (columnWidth(column.key, column.width)) return undefined
   return column.minWidth
 }
@@ -360,7 +437,7 @@ onBeforeUnmount(() => {
         layout="total, sizes, prev, pager, next"
         :total="total"
         :page-size="size"
-        :page-sizes="[10, 20, 50, 100]"
+        :page-sizes="PAGE_SIZES"
         :current-page="page + 1"
         @current-change="handlePageChange"
         @size-change="handleSizeChange"

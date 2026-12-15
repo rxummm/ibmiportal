@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, ref } from 'vue'
 
 // 组件名与路由 name 一致，keep-alive 的 include 才能命中缓存。
@@ -22,7 +22,7 @@ const MENU_PATH = '/customers'
 const unavailable = computed(() => menu.loaded && !menu.hasPath(MENU_PATH))
 const locked = computed(() => menu.loaded && menu.levelOf(MENU_PATH) === MENU_LEVEL.LOCKED)
 
-function load(page, size) {
+function load(page: number, size: number) {
   return fetchCustomers(session.serverId, page, size).catch((error) => {
     if (error?.response?.status === 403) unauthorized.value = true
     throw error

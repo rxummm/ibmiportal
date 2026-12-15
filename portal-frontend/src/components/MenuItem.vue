@@ -1,14 +1,15 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MenuIcon from './MenuIcon.vue'
 import { MENU_LEVEL, menuLevel } from '../stores/menu'
+import type { MenuNode } from '../types/api'
 
 // 递归渲染后端菜单树：有 children 用子菜单，否则用可点击菜单项。
 // level=1 的节点可见但置灰并带“需授权”标签，点击由 PortalLayout 拦截。
-const props = defineProps({
-  item: { type: Object, required: true },
-})
+const props = defineProps<{
+  item: MenuNode
+}>()
 
 const { t, te } = useI18n()
 

@@ -1,36 +1,44 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search } from '@element-plus/icons-vue'
 import { fetchTableData } from '../api/data'
 import TableDensitySelect from './TableDensitySelect.vue'
 import { useTablePreferences } from '../composables/useTablePreferences'
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../constants/pagination'
 
 // 通用查询结果面板：动态列 + 分页 + 已加载数据的前端快速筛选。
-const props = defineProps({
-  serverId: { type: String, required: true },
-  library: { type: String, required: true },
-  table: { type: String, required: true },
-  pageSize: { type: Number, default: 20 },
-  /** 受控页码（0 开始）；提供后翻页通过 update:page 回传，便于与 URL 同步 */
-  page: { type: Number, default: null },
-  /** 受控每页条数；提供后改页大小通过 update:size 回传 */
-  size: { type: Number, default: null },
-  /**
-   * 外部快速筛选词：传入时隐藏组件内部的筛选输入框（输入框放在父级工具栏里），
-   * 为 null 时保持组件内部输入框。
-   */
-  filterTerm: { type: String, default: null },
-  /** 列宽持久化标识；缺省时按 server.library.table 自动生成 */
-  tableId: { type: String, default: '' },
-})
+const props = withDefaults(
+  defineProps<{
+    serverId: string
+    library: string
+    table: string
+    pageSize?: number
+    /** 受控页码（0 开始）；提供后翻页通过 update:page 回传，便于与 URL 同步 */
+    page?: number | null
+    /** 受控每页条数；提供后改页大小通过 update:size 回传 */
+    size?: number | null
+    /**
+     * 外部快速筛选词：传入时隐藏组件内部的筛选输入框（输入框放在父级工具栏里），
+     * 为 null 时保持组件内部输入框。
+     */
+    filterTerm?: string | null
+    /** 列宽持久化标识；缺省时按 server.library.table 自动生成 */
+    tableId?: string
+  }>(),
+  { pageSize: DEFAULT_PAGE_SIZE, page: null, size: null, filterTerm: null, tableId: '' },
+)
 
-const emit = defineEmits(['update:page', 'update:size', 'filtered-count'])
+const emit = defineEmits<{
+  'update:page': [page: number]
+  'update:size': [size: number]
+  'filtered-count': [payload: { shown: number; total: number }]
+}>()
 const { t } = useI18n()
 const loading = ref(false)
 const failed = ref(false)
-const columns = ref([])
-const rows = ref([])
+const columns = ref<string[]>([])
+const rows = ref<unknown[][]>([])
 const total = ref(0)
 const page = ref(props.page ?? 0)
 const size = ref(props.size ?? props.pageSize)
@@ -43,9 +51,9 @@ const effectiveTableId = computed(
 const { density, columnWidth, handleHeaderDragend } = useTablePreferences(effectiveTableId.value)
 
 // 后端 rows 是二维数组，转换成 el-table 需要的对象行。
-const rowObjects = computed(() =>
+const rowObjects = computed<Record<string, unknown>[]>(() =>
   rows.value.map((row) => {
-    const item = {}
+    const item: Record<string, unknown> = {}
     columns.value.forEach((_, index) => {
       item[`c${index}`] = row[index]
     })
@@ -57,8 +65,8 @@ const rowObjects = computed(() =>
 // 搜索输入防抖 300ms，避免长表格逐字重算。
 const DEBOUNCE_MS = 300
 const rawTerm = computed(() => (props.filterTerm === null ? quickTerm.value : props.filterTerm))
-const debouncedTerm = ref(rawTerm.value)
-let debounceTimer = null
+const debouncedTerm = ref(rawTerm.value ?? '')
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
 watch(rawTerm, (value) => {
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
@@ -79,26 +87,31 @@ const visibleRows = computed(() => {
   })
 })
 
-watch(visibleRows, (rows) => {
-  emit('filtered-count', { shown: rows.length, total: rowObjects.value.length })
-}, { immediate: true })
+watch(
+  visibleRows,
+  (rows) => {
+    emit('filtered-count', { shown: rows.length, total: rowObjects.value.length })
+  },
+  { immediate: true },
+)
 
-const indexMethod = (index) => page.value * size.value + index + 1
+const indexMethod = (index: number): number => page.value * size.value + index + 1
 
 // 每次加载取消上一次请求；序号兜底防止旧响应覆盖新结果。
-let requestController = null
+let requestController: AbortController | null = null
 let requestSeq = 0
 
-function isCanceled(error, signal) {
+function isCanceled(error: unknown, signal: AbortSignal): boolean {
+  const err = error as { code?: string; name?: string } | null
   return (
     signal.aborted ||
-    error?.code === 'ERR_CANCELED' ||
-    error?.name === 'CanceledError' ||
-    error?.name === 'AbortError'
+    err?.code === 'ERR_CANCELED' ||
+    err?.name === 'CanceledError' ||
+    err?.name === 'AbortError'
   )
 }
 
-async function load() {
+async function load(): Promise<void> {
   requestController?.abort()
   requestController = new AbortController()
   const { signal } = requestController
@@ -129,13 +142,13 @@ async function load() {
   }
 }
 
-function handlePageChange(value) {
+function handlePageChange(value: number): void {
   page.value = value - 1
   emit('update:page', page.value)
   load()
 }
 
-function handleSizeChange(value) {
+function handleSizeChange(value: number): void {
   size.value = value
   page.value = 0
   emit('update:size', value)
@@ -249,7 +262,7 @@ onBeforeUnmount(() => {
         layout="total, sizes, prev, pager, next"
         :total="total"
         :page-size="size"
-        :page-sizes="[10, 20, 50, 100]"
+        :page-sizes="PAGE_SIZES"
         :current-page="page + 1"
         @current-change="handlePageChange"
         @size-change="handleSizeChange"

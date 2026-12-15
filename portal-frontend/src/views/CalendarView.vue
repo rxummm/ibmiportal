@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -18,6 +18,8 @@ import {
 import { useSessionStore } from '../stores/session'
 import { MENU_LEVEL, useMenuStore } from '../stores/menu'
 import { fetchCalendar, saveCalendarEvent, syncCalendar } from '../api/calendar'
+import type { CalendarEntry } from '../api/calendar'
+import { fetchHolidays } from '../api/holidays'
 import { formatDateTime } from '../utils/format'
 import { buildIcs } from '../utils/ics'
 import { saveBlob } from '../utils/download'
@@ -31,6 +33,7 @@ import {
 import TableActions from '../components/TableActions.vue'
 import {
   DAY_TYPE,
+  clearHolidayData,
   dayType,
   eachDate,
   endOfMonth,
@@ -40,11 +43,13 @@ import {
   lunarInfo,
   monthCells,
   parseDateKey,
+  setHolidayData,
   startOfMonth,
   startOfWeek,
   toDateKey,
   weekCells,
 } from '../utils/calendar'
+import type { DayType, HolidayInfo } from '../utils/calendar'
 
 defineOptions({ name: 'calendar' })
 
@@ -58,6 +63,11 @@ const MAX_RANGE_DAYS = 366
 const EVENT_NOTE_MAX = 200
 const today = new Date()
 
+/** 从 Axios 错误里取 HTTP 状态码；非 HTTP 错误返回 undefined。 */
+function errorStatus(error: unknown): number | undefined {
+  return (error as { response?: { status?: number } } | null)?.response?.status
+}
+
 const unavailable = computed(() => menu.loaded && !menu.hasPath(MENU_PATH))
 const locked = computed(() => menu.loaded && menu.levelOf(MENU_PATH) === MENU_LEVEL.LOCKED)
 // 事件备注的写权限；同步按钮由 v-permission="'calendar.sync'" 控制。
@@ -68,29 +78,38 @@ const noCapability = ref(false)
 const loadFailed = ref(false)
 const loading = ref(false)
 const month = ref(startOfMonth(new Date()))
-const records = ref([])
+const records = ref<CalendarEntry[]>([])
 // 视图：month 月网格 / week 周视图 / list 日程列表。
 const viewMode = ref('month')
 const weekAnchor = ref(new Date())
 
 /* ---------------- 事件分类 / 提醒（本地保存） ---------------- */
-function loadEventMeta() {
-  const saved = readJson(STORAGE_KEYS.calendarEventMeta, {})
+/** 某一天在本机保存的额外信息（备注本身仍在后端）。 */
+interface CalendarEventMeta {
+  category?: string
+  remindAt?: string
+  browserNotify?: boolean
+}
+
+type CalendarEventMetaMap = Record<string, CalendarEventMeta>
+
+function loadEventMeta(): CalendarEventMetaMap {
+  const saved = readJson<CalendarEventMetaMap>(STORAGE_KEYS.calendarEventMeta, {})
   return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
 }
 
-const eventMeta = ref(loadEventMeta())
+const eventMeta = ref<CalendarEventMetaMap>(loadEventMeta())
 watch(
   eventMeta,
   (value) => writeJson(STORAGE_KEYS.calendarEventMeta, value),
   { deep: true },
 )
 
-function metaKey(dateKey, serverId = session.serverId) {
+function metaKey(dateKey: string, serverId: string = session.serverId): string {
   return `${serverId}|${dateKey}`
 }
 
-function metaOf(dateKey) {
+function metaOf(dateKey: string): CalendarEventMeta {
   return eventMeta.value[metaKey(dateKey)] || {}
 }
 
@@ -107,8 +126,9 @@ const monthTitle = computed(() =>
 
 const weekdays = computed(() => {
   const formatter = new Intl.DateTimeFormat(locale.value, { weekday: 'short' })
-  // 任意一个周一作为基准即可，这里取 2026-01-05。
-  const monday = new Date(2026, 0, 5)
+  // 由目标日期计算当周周一，避免硬编码某一天。
+  const monday = new Date(weekAnchor.value)
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
   return Array.from({ length: 7 }, (_, index) => {
     const date = new Date(monday)
     date.setDate(monday.getDate() + index)
@@ -116,8 +136,43 @@ const weekdays = computed(() => {
   })
 })
 
+/* ---------------- 节假日（后端按年份提供） ---------------- */
+/** 当前需要节假日数据的年份：月视图取本月，周视图再加上所在周（可能跨年）。 */
+const holidayYears = computed(() => {
+  const years = new Set<number>([month.value.getFullYear()])
+  if (viewMode.value === 'week') {
+    const start = startOfWeek(weekAnchor.value)
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6)
+    years.add(start.getFullYear())
+    years.add(end.getFullYear())
+  }
+  return Array.from(years).sort((a, b) => a - b)
+})
+
+// 同一年内翻月 / 翻周不需要重复请求，用年份串作为 watch 的 key。
+const holidayYearKey = computed(() => holidayYears.value.join(','))
+
+let holidayToken = 0
+
+/** 请求缺少的年份；失败时清空该年数据，只显示公历 / 农历。 */
+async function loadHolidays() {
+  const token = (holidayToken += 1)
+  await Promise.all(
+    holidayYears.value.map(async (year) => {
+      try {
+        const entries = await fetchHolidays(year)
+        if (token === holidayToken) setHolidayData(year, entries)
+      } catch {
+        if (token === holidayToken) clearHolidayData(year)
+      }
+    }),
+  )
+}
+
+watch(holidayYearKey, loadHolidays, { immediate: true })
+
 const syncedMap = computed(() => {
-  const map = new Map()
+  const map = new Map<string, CalendarEntry>()
   for (const record of records.value) {
     const key = String(record?.calDate || '').slice(0, 10)
     if (key) map.set(key, record)
@@ -127,7 +182,7 @@ const syncedMap = computed(() => {
 
 /** 有事件备注的日期：'YYYY-MM-DD' -> 备注（空备注视为无事件）。 */
 const eventMap = computed(() => {
-  const map = new Map()
+  const map = new Map<string, string>()
   for (const [key, record] of syncedMap.value) {
     const note = String(record?.eventNote || '').trim()
     if (note) map.set(key, note)
@@ -156,21 +211,21 @@ const lastSyncedAt = computed(() => {
   let latest = ''
   let latestTime = 0
   for (const record of records.value) {
-    const time = Date.parse(record?.syncedAt)
+    const time = Date.parse(record?.syncedAt ?? '')
     if (Number.isFinite(time) && time > latestTime) {
       latestTime = time
-      latest = record.syncedAt
+      latest = record.syncedAt ?? ''
     }
   }
   return latest
 })
 
-function holidayName(info) {
+function holidayName(info: HolidayInfo | null | undefined) {
   if (!info) return ''
   return isZh.value ? info.nameZh || info.nameEn : info.nameEn || info.nameZh
 }
 
-function lunarLabel(date) {
+function lunarLabel(date: Date) {
   const info = lunarInfo(date)
   if (!info) return ''
   return isZh.value
@@ -179,7 +234,7 @@ function lunarLabel(date) {
 }
 
 /** 单个日期的派生信息：月网格 / 周视图共用。 */
-function cellDetail(date, key) {
+function cellDetail(date: Date, key: string) {
   const info = holidayInfo(date)
   const meta = metaOf(key)
   return {
@@ -189,7 +244,7 @@ function cellDetail(date, key) {
     adjustedWorkday: isWeekend(date) && info.workday && !info.holiday,
     lunar: lunarLabel(date),
     event: eventMap.value.get(key) || '',
-    category: categoryOf(meta.category),
+    eventCategory: categoryOf(meta.category),
     hasReminder: Boolean(meta.remindAt),
     synced: syncedMap.value.has(key),
     today: isSameDay(date, today),
@@ -220,7 +275,7 @@ const weekTitle = computed(() => {
   })
 })
 
-function weekdayName(date) {
+function weekdayName(date: Date) {
   return new Intl.DateTimeFormat(locale.value, { weekday: 'short' }).format(date)
 }
 
@@ -251,7 +306,7 @@ const agendaItems = computed(() => {
   return items.sort((a, b) => a.date.localeCompare(b.date))
 })
 
-function agendaDateLabel(key) {
+function agendaDateLabel(key: string) {
   const date = parseDateKey(key)
   if (!date) return key
   return new Intl.DateTimeFormat(locale.value, {
@@ -262,7 +317,7 @@ function agendaDateLabel(key) {
 }
 
 /** 切换视图：周视图定位到当前关注日期（否则本月/今天）。 */
-function handleViewChange(mode) {
+function handleViewChange(mode: unknown) {
   if (mode !== 'week') return
   const focused = parseDateKey(focusKey.value)
   const base = focused || (monthPrefix.value === toDateKey(new Date()).slice(0, 7) ? new Date() : month.value)
@@ -280,7 +335,7 @@ function clearFocus() {
   dateJump.value = ''
 }
 
-function jumpToMonth(value) {
+function jumpToMonth(value: unknown) {
   const [year, monthNumber] = String(value || '').split('-').map(Number)
   if (!year || !monthNumber) return
   const target = new Date(year, monthNumber - 1, 1)
@@ -290,8 +345,8 @@ function jumpToMonth(value) {
   weekAnchor.value = target
 }
 
-function jumpToDate(value) {
-  const date = parseDateKey(value)
+function jumpToDate(value: unknown) {
+  const date = parseDateKey(String(value ?? ''))
   if (!date) {
     focusKey.value = ''
     return
@@ -302,13 +357,13 @@ function jumpToDate(value) {
   if (toDateKey(target).slice(0, 7) !== monthPrefix.value) month.value = target
 }
 
-function shiftMonth(delta) {
+function shiftMonth(delta: number) {
   clearFocus()
   month.value = new Date(month.value.getFullYear(), month.value.getMonth() + delta, 1)
 }
 
 /** 工具栏前后按钮：月视图翻月，周视图翻周（跨月时同步加载目标月份）。 */
-function shiftRange(delta) {
+function shiftRange(delta: number) {
   if (viewMode.value === 'week') {
     clearFocus()
     const next = new Date(
@@ -363,7 +418,7 @@ async function loadMonth() {
   } catch (error) {
     if (token !== loadToken) return
     records.value = []
-    const status = error?.response?.status
+    const status = errorStatus(error)
     if (status === 403) unauthorized.value = true
     else if (status === 404 || status === 501) noCapability.value = true
     else loadFailed.value = true
@@ -375,10 +430,10 @@ async function loadMonth() {
 watch([month, viewMode, weekAnchor], loadMonth)
 
 /* ---------------- 提醒（页面内通知） ---------------- */
-const notifiedReminders = new Set()
-let reminderTimer = null
+const notifiedReminders = new Set<string>()
+let reminderTimer: ReturnType<typeof setInterval> | null = null
 
-function showReminder(dateKey, meta) {
+function showReminder(dateKey: string, meta?: CalendarEventMeta) {
   const note = eventMap.value.get(dateKey) || ''
   const category = categoryOf(meta?.category)
   const title = t('calendar.reminderTitle')
@@ -491,19 +546,19 @@ const eventInfo = computed(() => {
   }
 })
 
-function dayTypeLabel(type) {
+function dayTypeLabel(type: DayType) {
   if (type === DAY_TYPE.HOLIDAY) return t('calendar.holidays')
   if (type === DAY_TYPE.WEEKEND) return t('calendar.weekends')
   return t('calendar.workdays')
 }
 
-function dayTypeTagType(type) {
+function dayTypeTagType(type: DayType) {
   if (type === DAY_TYPE.HOLIDAY) return 'danger'
   if (type === DAY_TYPE.WEEKEND) return 'info'
   return 'success'
 }
 
-function openEventDialog(cell) {
+function openEventDialog(cell?: { inMonth: boolean; key: string } | null) {
   if (!cell?.inMonth || !canEditEvent.value) return
   const meta = metaOf(cell.key)
   eventForm.date = cell.key
@@ -515,7 +570,7 @@ function openEventDialog(cell) {
   eventVisible.value = true
 }
 
-async function handleSaveEvent(note) {
+async function handleSaveEvent(note?: string) {
   if (!session.serverId) return
   const value = String(note ?? eventForm.note).trim()
   if (value.length > EVENT_NOTE_MAX) return
@@ -549,7 +604,7 @@ async function handleSaveEvent(note) {
     eventVisible.value = false
     await loadMonth()
   } catch (error) {
-    const status = error?.response?.status
+    const status = errorStatus(error)
     if (status === 403) eventError.value = t('calendar.eventForbidden')
     else if (status === 404 || status === 501) eventError.value = t('calendar.unavailableHint')
     else eventError.value = t('calendar.eventFailed')
@@ -560,11 +615,21 @@ async function handleSaveEvent(note) {
 
 /* ---------------- 同步对话框 ---------------- */
 
+interface SyncResultSummary {
+  total: number
+  workdays: number
+  weekends: number
+  holidays: number
+}
+
 const syncVisible = ref(false)
 const syncing = ref(false)
-const syncResult = ref(null)
+const syncResult = ref<SyncResultSummary | null>(null)
 const syncError = ref('')
-const syncForm = reactive({ range: [], includeWeekends: true })
+const syncForm = reactive<{ range: string[]; includeWeekends: boolean }>({
+  range: [],
+  includeWeekends: true,
+})
 
 function openSyncDialog() {
   syncForm.range = [toDateKey(startOfMonth(month.value)), toDateKey(endOfMonth(month.value))]
@@ -586,8 +651,19 @@ const toolbarActions = computed(() => [
   },
 ])
 
+/** 同步预览结果。 */
+interface SyncPreview {
+  total: number
+  workdays: number
+  weekends: number
+  holidays: number
+  holidayList: Array<{ date: string; name: string }>
+  lunar: Record<string, string>
+  tooLong: boolean
+}
+
 /** 预览：范围内的工作日 / 周末 / 节假日数量，以及要提交的节假日和农历数据。 */
-const preview = computed(() => {
+const preview = computed<SyncPreview | null>(() => {
   if (!syncForm.range || syncForm.range.length !== 2) return null
   const from = parseDateKey(syncForm.range[0])
   const to = parseDateKey(syncForm.range[1])
@@ -608,7 +684,7 @@ const preview = computed(() => {
   }
 
   const days = eachDate(from, to)
-  const result = {
+  const result: SyncPreview = {
     total: days.length,
     workdays: 0,
     weekends: 0,
@@ -637,7 +713,7 @@ const preview = computed(() => {
 
 /** 预览里的节假日按名称聚合，避免长假重复展示很多标签。 */
 const holidaySummary = computed(() => {
-  const map = new Map()
+  const map = new Map<string, { name: string; count: number }>()
   for (const item of preview.value?.holidayList || []) {
     const entry = map.get(item.name)
     if (entry) entry.count += 1
@@ -671,7 +747,7 @@ async function handleSync() {
     ElMessage.success(t('calendar.syncDone'))
     await loadMonth()
   } catch (error) {
-    const status = error?.response?.status
+    const status = errorStatus(error)
     if (status === 403) syncError.value = t('calendar.syncForbidden')
     else if (status === 404 || status === 501) syncError.value = t('calendar.unavailableHint')
     else syncError.value = t('calendar.syncFailed')

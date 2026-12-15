@@ -1,11 +1,14 @@
-<script setup>
+<script setup lang="ts">
 // 首屏骨架屏：loading 时展示 el-skeleton，加载完成后渲染默认插槽。
-defineProps({
-  /** 骨架行数 */
-  rows: { type: Number, default: 4 },
-  /** 是否处于加载中 */
-  loading: { type: Boolean, default: false },
-})
+withDefaults(
+  defineProps<{
+    /** 骨架行数 */
+    rows?: number
+    /** 是否处于加载中 */
+    loading?: boolean
+  }>(),
+  { rows: 4, loading: false },
+)
 </script>
 
 <template>

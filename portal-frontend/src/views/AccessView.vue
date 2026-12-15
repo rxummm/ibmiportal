@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 
 // 组件名与路由 name 一致，keep-alive 的 include 才能命中缓存。
@@ -14,6 +14,7 @@ import {
   fetchAccessRequests,
   submitAccessRequest,
 } from '../api/access'
+import type { AccessCatalogItem, AccessGrantedItem, AccessRequestRow } from '../api/access'
 import DataTable from '../components/DataTable.vue'
 import StatusTag from '../components/StatusTag.vue'
 import TableDensitySelect from '../components/TableDensitySelect.vue'
@@ -27,17 +28,17 @@ const { t, te } = useI18n()
 const router = useRouter()
 
 /* ---------------- 可申请菜单 ---------------- */
-const catalog = ref([])
+const catalog = ref<AccessCatalogItem[]>([])
 const catalogLoading = ref(false)
 const catalogError = ref(false)
 
 /* ---------------- 已获得菜单 ---------------- */
-const granted = ref([])
+const granted = ref<AccessGrantedItem[]>([])
 const grantedLoading = ref(false)
 const grantedError = ref(false)
 
 /* ---------------- 我的申请 ---------------- */
-const requests = ref([])
+const requests = ref<AccessRequestRow[]>([])
 const requestsError = ref(false)
 // 申请列表由后端一次性返回，前端分页展示；页码从 0 开始。
 const {
@@ -141,29 +142,29 @@ const selectedMenuTitle = computed(() => {
 })
 
 /** titleKey 有对应文案时翻译，缺失时按接口原样展示 key。 */
-function translateTitle(titleKey) {
+function translateTitle(titleKey: string | null | undefined) {
   if (!titleKey) return ''
   return te(titleKey) ? t(titleKey) : String(titleKey)
 }
 
 const menuTitleMap = computed(() => {
-  const map = new Map()
+  const map = new Map<string, string>()
   for (const item of [...catalog.value, ...granted.value]) {
     map.set(String(item.menuKey || '').toUpperCase(), translateTitle(item.titleKey))
   }
   return map
 })
 
-function menuTitleOf(menuKey) {
+function menuTitleOf(menuKey: unknown) {
   return menuTitleMap.value.get(String(menuKey || '').toUpperCase()) || ''
 }
 
-function menuLabel(menuKey) {
-  return menuTitleOf(menuKey) || menuKey || '-'
+function menuLabel(menuKey: unknown) {
+  return menuTitleOf(menuKey) || String(menuKey || '-')
 }
 
 /** 同一菜单已有待审批申请时不再允许重复提交（后端同样会拒绝）。 */
-function pendingRequest(menuKey) {
+function pendingRequest(menuKey: unknown) {
   const key = String(menuKey || '').toUpperCase()
   return (
     requests.value.find(
@@ -174,28 +175,28 @@ function pendingRequest(menuKey) {
   )
 }
 
-function hasPending(menuKey) {
+function hasPending(menuKey: unknown) {
   return Boolean(pendingRequest(menuKey))
 }
 
-function isPending(status) {
+function isPending(status: unknown) {
   return String(status || '').toUpperCase() === 'PENDING'
 }
 
 /* ---------------- 申请进度（提交 → 审批 → 生效/拒绝） ---------------- */
-function normalizedStatus(status) {
+function normalizedStatus(status: unknown) {
   return String(status || '').toUpperCase()
 }
 
 /** el-steps 的 active：PENDING 停在审批，REJECTED 停在结果，APPROVED 全部完成。 */
-function requestStepActive(status) {
+function requestStepActive(status: unknown) {
   const value = normalizedStatus(status)
   if (value === 'APPROVED') return 3
   if (value === 'REJECTED') return 2
   return 1
 }
 
-function requestStepStatus(status) {
+function requestStepStatus(status: unknown) {
   const value = normalizedStatus(status)
   if (value === 'REJECTED') return 'error'
   if (value === 'CANCELLED') return 'wait'
@@ -203,7 +204,7 @@ function requestStepStatus(status) {
   return 'process'
 }
 
-function requestOutcomeLabel(status) {
+function requestOutcomeLabel(status: unknown) {
   const value = normalizedStatus(status)
   if (value === 'APPROVED') return t('access.stepApproved')
   if (value === 'REJECTED') return t('access.stepRejected')
@@ -212,14 +213,14 @@ function requestOutcomeLabel(status) {
 }
 
 /* ---------------- 标签文案 / 语义类型 ---------------- */
-function levelLabel(level) {
+function levelLabel(level: unknown) {
   const value = Number(level)
   if (value === 0) return t('access.levelValue.hidden')
   if (value === 1) return t('access.levelValue.locked')
   return t('access.levelValue.usable')
 }
 
-function levelTagType(level) {
+function levelTagType(level: unknown) {
   const value = Number(level)
   if (value === 0) return 'info'
   if (value === 1) return 'warning'
@@ -280,7 +281,7 @@ async function refreshAll() {
 }
 
 /* ---------------- 申请 / 取消 ---------------- */
-function openDialog(row, requestType) {
+function openDialog(row: { menuKey: string }, requestType: 'GRANT' | 'REVOKE') {
   draftReady.value = false
   form.menuKey = row.menuKey
   form.reason = ''
@@ -303,7 +304,7 @@ async function handleSubmit() {
     await submitAccessRequest({
       menuKey: form.menuKey,
       reason: form.reason.trim(),
-      requestType: form.requestType,
+      requestType: form.requestType as 'GRANT' | 'REVOKE',
     })
     ElMessage.success(
       isRevoke.value ? t('access.revokeSubmitSuccess') : t('access.submitSuccess'),
@@ -321,7 +322,7 @@ async function handleSubmit() {
 /* ---------------- 撤回 ---------------- */
 const cancelingId = ref('')
 
-async function handleCancel(row) {
+async function handleCancel(row: AccessRequestRow) {
   try {
     await ElMessageBox.confirm(t('access.withdrawConfirm'), t('access.withdrawTitle'), {
       type: 'warning',
@@ -334,7 +335,7 @@ async function handleCancel(row) {
 
   cancelingId.value = String(row.ID || '')
   try {
-    await cancelAccessRequest(row.ID)
+    await cancelAccessRequest(row.ID as string | number)
     ElMessage.success(t('access.withdrawSuccess'))
     await refreshAll()
   } catch {

@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 
 // 组件名与路由 name 一致，keep-alive 的 include 才能命中缓存。
@@ -34,7 +34,7 @@ const rules = computed(() => ({
   confirmPassword: [
     { required: true, message: t('validation.confirmPasswordRequired'), trigger: 'blur' },
     {
-      validator: (_rule, value, callback) => {
+      validator: (_rule: unknown, value: string, callback: (error?: Error) => void) => {
         if (value !== form.newPassword) {
           callback(new Error(t('validation.passwordMismatch')))
         } else {

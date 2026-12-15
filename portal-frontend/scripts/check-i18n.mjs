@@ -25,7 +25,7 @@ function walk(dir, files = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) walk(full, files)
-    else if (/\.(vue|js)$/.test(entry.name)) files.push(full)
+    else if (/\.(vue|js|ts)$/.test(entry.name)) files.push(full)
   }
   return files
 }

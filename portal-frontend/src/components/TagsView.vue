@@ -46,13 +46,14 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { CircleClose, Close, Refresh, Remove } from '@element-plus/icons-vue'
 import { useTagsStore } from '../stores/tags'
+import type { TagView } from '../stores/tags'
 import { useMenuStore } from '../stores/menu'
 import MenuIcon from './MenuIcon.vue'
 
@@ -63,10 +64,10 @@ const menuStore = useMenuStore()
 const { t, te } = useI18n()
 
 /* ---------------- 刷新闪烁反馈 ---------------- */
-const tagsWrapperRef = ref(null)
+const tagsWrapperRef = ref<HTMLElement | null>(null)
 const flashingPath = ref('')
-let flashTimer
-function flashTag(path) {
+let flashTimer: number | null = null
+function flashTag(path: string): void {
   flashingPath.value = path
   if (flashTimer) window.clearTimeout(flashTimer)
   flashTimer = window.setTimeout(() => {
@@ -78,31 +79,31 @@ function flashTag(path) {
 const contextMenuVisible = ref(false)
 const contextMenuLeft = ref(0)
 const contextMenuTop = ref(0)
-const selectedTag = ref({ path: '' })
+const selectedTag = ref<TagView>({ path: '' })
 
-const isActive = (path) => route.path === path
+const isActive = (path: string): boolean => route.path === path
 
-function iconOf(tag) {
+function iconOf(tag: TagView): string {
   return tag.icon || menuStore.findByPath(tag.path)?.icon || ''
 }
 
-function resolveTitle(tag) {
+function resolveTitle(tag: TagView): string {
   return tag.titleKey && te(tag.titleKey) ? t(tag.titleKey) : tag.path
 }
 
 /** 路由变化时新增标签；点击已激活标签只刷新，不重复导航。 */
-function addTag() {
+function addTag(): void {
   if (!route.name || route.meta?.hideTags || !route.meta?.titleKey) return
   tagsStore.addView({
     path: route.path,
     titleKey: route.meta.titleKey,
-    icon: route.meta.icon || menuStore.findByPath(route.path)?.icon,
+    icon: route.meta.icon || menuStore.findByPath(route.path)?.icon || undefined,
     affix: Boolean(route.meta.affix),
     cacheName: route.meta.cached ? String(route.name) : undefined,
   })
 }
 
-function handleTagClick(tag) {
+function handleTagClick(tag: TagView): void {
   if (isActive(tag.path)) {
     flashTag(tag.path)
     tagsStore.refreshView(tag)
@@ -111,53 +112,53 @@ function handleTagClick(tag) {
   }
 }
 
-function onMiddleClick(tag, event) {
+function onMiddleClick(tag: TagView, event: MouseEvent): void {
   if (event.button !== 1) return
   event.preventDefault()
   handleClose(tag)
 }
 
-function handleClose(tag) {
+function handleClose(tag: TagView): void {
   if (tagsStore.isAffix(tag)) return
   const next = tagsStore.closeView(tag)
   if (next && isActive(tag.path)) router.push(next)
 }
 
-function openContextMenu(event, tag) {
+function openContextMenu(event: MouseEvent, tag: TagView): void {
   contextMenuVisible.value = true
   contextMenuLeft.value = event.clientX
   contextMenuTop.value = event.clientY
   selectedTag.value = tag
 }
 
-function closeContextMenu() {
+function closeContextMenu(): void {
   contextMenuVisible.value = false
 }
 
-function handleClickOutside(event) {
+function handleClickOutside(event: MouseEvent): void {
   const target = event.target
   if (!(target instanceof Element) || !target.closest('.tags-context-menu')) {
     closeContextMenu()
   }
 }
 
-function refreshSelectedTag(path) {
+function refreshSelectedTag(path: string): void {
   flashTag(path)
   tagsStore.refreshView({ path })
 }
 
-function refreshSelected() {
+function refreshSelected(): void {
   flashTag(selectedTag.value.path)
   tagsStore.refreshView(selectedTag.value)
   ElMessage.success(t('tags.refreshDone'))
   closeContextMenu()
 }
 
-function handleRefresh() {
+function handleRefresh(): void {
   refreshSelected()
 }
 
-function handleCloseCurrent() {
+function handleCloseCurrent(): void {
   if (tagsStore.isAffix(selectedTag.value)) {
     ElMessage.warning(t('tags.affixWarning'))
     closeContextMenu()
@@ -168,7 +169,7 @@ function handleCloseCurrent() {
   closeContextMenu()
 }
 
-function handleCloseOthers() {
+function handleCloseOthers(): void {
   const target = selectedTag.value.path
   tagsStore.closeOthers(selectedTag.value)
   // 当前页被“关闭其他”移除时，切到保留下来的标签，避免停在无标签的页面。
@@ -176,7 +177,7 @@ function handleCloseOthers() {
   closeContextMenu()
 }
 
-function handleCloseAll() {
+function handleCloseAll(): void {
   const target = tagsStore.closeAll()
   if (target === route.path) refreshSelectedTag(target)
   else router.push(target)
@@ -184,13 +185,12 @@ function handleCloseAll() {
 }
 
 /* ---------------- 横向滚动 ---------------- */
-function getScrollWrap() {
-  return (
-    tagsWrapperRef.value?.closest('.el-scrollbar')?.querySelector('.el-scrollbar__wrap') || null
-  )
+function getScrollWrap(): HTMLElement | null {
+  const scrollbar = tagsWrapperRef.value?.closest('.el-scrollbar')
+  return (scrollbar?.querySelector('.el-scrollbar__wrap') as HTMLElement | null) || null
 }
 
-function handleWheel(event) {
+function handleWheel(event: WheelEvent): void {
   const wrap = getScrollWrap()
   if (!wrap) return
   const delta = event.deltaY + (event.deltaX || 0)
@@ -203,9 +203,9 @@ function handleWheel(event) {
   event.preventDefault()
 }
 
-function scrollToActiveTag() {
+function scrollToActiveTag(): void {
   const wrap = getScrollWrap()
-  const activeEl = tagsWrapperRef.value?.querySelector('.tag-item.active')
+  const activeEl = tagsWrapperRef.value?.querySelector('.tag-item.active') as HTMLElement | null
   if (!wrap || !activeEl) return
   const wrapRect = wrap.getBoundingClientRect()
   const elRect = activeEl.getBoundingClientRect()

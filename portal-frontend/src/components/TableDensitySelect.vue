@@ -1,14 +1,19 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, Operation } from '@element-plus/icons-vue'
 
 // 行密度切换：紧凑 / 默认 / 宽松。状态由 useTablePreferences 统一持久化。
-const props = defineProps({
-  modelValue: { type: String, default: 'default' },
-})
+const props = withDefaults(
+  defineProps<{
+    modelValue?: string
+  }>(),
+  { modelValue: 'default' },
+)
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+}>()
 const { t } = useI18n()
 
 const options = computed(() => [

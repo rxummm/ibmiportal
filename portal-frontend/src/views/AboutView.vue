@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session'
 import pkg from '../../package.json'

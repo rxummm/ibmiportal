@@ -1,6 +1,7 @@
-<script setup>
+<script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init, use } from 'echarts/core'
+import type { EChartsCoreOption } from 'echarts/core'
 import { BarChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -8,20 +9,23 @@ import { CanvasRenderer } from 'echarts/renderers'
 // 只注册实际用到的图表与组件，避免把整个 ECharts 打进首屏。
 use([BarChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
-const props = defineProps({
-  /** ECharts option，变化时整体替换 */
-  option: { type: Object, required: true },
-  /** 图表高度，例如 '260px' */
-  height: { type: String, default: '260px' },
-  /** 无障碍描述 */
-  ariaLabel: { type: String, default: '' },
-})
+const props = withDefaults(
+  defineProps<{
+    /** ECharts option，变化时整体替换 */
+    option: EChartsCoreOption
+    /** 图表高度，例如 '260px' */
+    height?: string
+    /** 无障碍描述 */
+    ariaLabel?: string
+  }>(),
+  { height: '260px', ariaLabel: '' },
+)
 
-const container = ref(null)
-let chart = null
-let observer = null
+const container = ref<HTMLElement | null>(null)
+let chart: ReturnType<typeof init> | null = null
+let observer: ResizeObserver | null = null
 
-function resize() {
+function resize(): void {
   chart?.resize()
 }
 

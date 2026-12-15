@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -6,12 +6,18 @@ import { useI18n } from 'vue-i18n'
 // map 支持两种写法：
 //   { PENDING: { labelKey: 'access.statusValue.PENDING', type: 'warning' } }
 //   { PENDING: 'warning' }（直接给 el-tag 类型，文案原样显示）
-const props = defineProps({
-  /** 后端返回的原始状态值 */
-  value: { type: [String, Number], default: '' },
-  /** 状态映射表，键不区分大小写 */
-  map: { type: Object, default: () => ({}) },
-})
+/** 状态映射项：对象形式带文案 key / 语义类型，字符串形式直接作为 el-tag 类型。 */
+type StatusTagEntry = string | { labelKey?: string; type?: string }
+
+const props = withDefaults(
+  defineProps<{
+    /** 后端返回的原始状态值 */
+    value?: string | number
+    /** 状态映射表，键不区分大小写 */
+    map?: Record<string, StatusTagEntry>
+  }>(),
+  { value: '', map: () => ({}) },
+)
 
 const { t, te } = useI18n()
 

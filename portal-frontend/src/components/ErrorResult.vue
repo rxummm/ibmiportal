@@ -1,13 +1,16 @@
-<script setup>
+<script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 // 403 / 404 / 500 共用同一套异常页外观，保证风格一致。
-defineProps({
-  code: { type: String, required: true },
-  icon: { type: String, default: 'warning' },
-  subtitle: { type: String, default: '' },
-})
+withDefaults(
+  defineProps<{
+    code: string
+    icon?: string
+    subtitle?: string
+  }>(),
+  { icon: 'warning', subtitle: '' },
+)
 
 const { t } = useI18n()
 const router = useRouter()

@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -7,11 +7,13 @@ import { Calendar, Tickets, User } from '@element-plus/icons-vue'
 import { useSessionStore } from '../stores/session'
 import { MENU_LEVEL, menuLevel, useMenuStore } from '../stores/menu'
 import { fetchCustomers, fetchOrders } from '../api/data'
+import type { Order } from '../api/data'
 import { fetchCalendar } from '../api/calendar'
 import { dictMap } from '../constants/dict'
 import { endOfMonth, startOfMonth, toDateKey } from '../utils/calendar'
 import { chartPalette, chartTextColor, cssVar } from '../utils/chart'
 import { formatDateTime, splitScope } from '../utils/format'
+import type { MenuNode } from '../types/api'
 import MenuIcon from '../components/MenuIcon.vue'
 import RxSkeleton from '../components/RxSkeleton.vue'
 import EChart from '../components/EChart.vue'
@@ -27,15 +29,15 @@ const modules = computed(() =>
 )
 const scopeList = computed(() => splitScope(session.scope))
 
-function menuTitle(item) {
+function menuTitle(item: MenuNode) {
   return item.titleKey && te(item.titleKey) ? t(item.titleKey) : item.menuKey
 }
 
-function isLocked(item) {
+function isLocked(item: MenuNode) {
   return menuLevel(item) === MENU_LEVEL.LOCKED
 }
 
-function openModule(item) {
+function openModule(item: MenuNode) {
   if (isLocked(item)) {
     ElMessage.warning(t('menu.needAuthHint'))
     return
@@ -47,18 +49,22 @@ function openModule(item) {
 
 const STATUS_MAP = dictMap('ORDER_STATUS')
 
-const dashboard = reactive({ orders: null, customers: null, syncedDays: null })
+const dashboard = reactive<{
+  orders: number | null
+  customers: number | null
+  syncedDays: number | null
+}>({ orders: null, customers: null, syncedDays: null })
 const dashboardLoading = ref(true)
-const orderSample = ref([])
+const orderSample = ref<Order[]>([])
 
-function statusLabel(status) {
+function statusLabel(status: string) {
   const entry = STATUS_MAP[status]
   return entry && te(entry.labelKey) ? t(entry.labelKey) : status
 }
 
 /** 把最近 100 条订单按状态聚合，供饼图展示。 */
 const statusDistribution = computed(() => {
-  const counts = new Map()
+  const counts = new Map<string, number>()
   for (const record of orderSample.value) {
     const status = String(record?.status || '').toUpperCase()
     if (!status) continue
@@ -248,7 +254,7 @@ onMounted(loadDashboard)
             @keydown.space.prevent="openModule(item)"
           >
             <div class="module-inner">
-              <el-icon :size="22" class="module-icon"><MenuIcon :name="item.icon" /></el-icon>
+              <el-icon :size="22" class="module-icon"><MenuIcon :name="item.icon || ''" /></el-icon>
               <div class="module-text">
                 <div class="module-title">
                   <span class="module-title-text">{{ menuTitle(item) }}</span>

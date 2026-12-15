@@ -1,16 +1,22 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session'
 import { MENU_LEVEL, menuLevel, useMenuStore } from '../stores/menu'
 import { formatDateTime } from '../utils/format'
+import type { MenuNode } from '../types/api'
 
-const props = defineProps({
-  modelValue: { type: Boolean, default: false },
-})
-const emit = defineEmits(['update:modelValue'])
+const props = withDefaults(
+  defineProps<{
+    modelValue?: boolean
+  }>(),
+  { modelValue: false },
+)
+const emit = defineEmits<{
+  'update:modelValue': [value: boolean]
+}>()
 
-const visible = computed({
+const visible = computed<boolean>({
   get: () => props.modelValue,
   set: (value) => emit('update:modelValue', value),
 })
@@ -21,28 +27,28 @@ const menu = useMenuStore()
 
 const treeProps = { children: 'children', label: 'menuKey' }
 
-function menuTitle(item) {
+function menuTitle(item: MenuNode): string {
   return item?.titleKey && te(item.titleKey) ? t(item.titleKey) : item?.menuKey || ''
 }
 
-const LEVEL_LABEL_KEYS = {
+const LEVEL_LABEL_KEYS: Record<number, string> = {
   [MENU_LEVEL.HIDDEN]: 'access.levelValue.hidden',
   [MENU_LEVEL.LOCKED]: 'access.levelValue.locked',
   [MENU_LEVEL.USABLE]: 'access.levelValue.usable',
 }
 
-const LEVEL_TAG_TYPES = {
+const LEVEL_TAG_TYPES: Record<number, string> = {
   [MENU_LEVEL.HIDDEN]: 'info',
   [MENU_LEVEL.LOCKED]: 'warning',
   [MENU_LEVEL.USABLE]: 'success',
 }
 
-function levelLabel(item) {
+function levelLabel(item: MenuNode): string {
   const key = LEVEL_LABEL_KEYS[menuLevel(item)]
   return key && te(key) ? t(key) : String(menuLevel(item))
 }
 
-function levelTagType(item) {
+function levelTagType(item: MenuNode): string {
   return LEVEL_TAG_TYPES[menuLevel(item)] || 'info'
 }
 </script>

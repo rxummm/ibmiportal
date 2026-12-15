@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 
 // 组件名与路由 name 一致，keep-alive 的 include 才能命中缓存。
@@ -12,8 +12,8 @@ import TableDataPanel from '../components/TableDataPanel.vue'
 const { t } = useI18n()
 const session = useSessionStore()
 
-const libraries = ref([])
-const tables = ref([])
+const libraries = ref<string[]>([])
+const tables = ref<string[]>([])
 const selectedLibrary = ref('')
 const selectedTable = ref('')
 const loadingLibraries = ref(false)
@@ -38,7 +38,7 @@ async function loadLibraries() {
   }
 }
 
-async function loadTables(library) {
+async function loadTables(library: string) {
   loadingTables.value = true
   tableError.value = false
   tables.value = []
@@ -52,13 +52,13 @@ async function loadTables(library) {
   }
 }
 
-function selectLibrary(library) {
+function selectLibrary(library: string) {
   selectedLibrary.value = library
   selectedTable.value = ''
   loadTables(library)
 }
 
-function selectTable(table) {
+function selectTable(table: string) {
   selectedTable.value = table
 }
 

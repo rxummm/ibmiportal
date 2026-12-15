@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -6,6 +6,7 @@ import { ElMessage } from 'element-plus'
 import { Lock, Monitor, User } from '@element-plus/icons-vue'
 import { useSessionStore } from '../stores/session'
 import { fetchServers } from '../api/portal'
+import type { ServerOption } from '../api/portal'
 import { setLocale } from '../i18n'
 import ServerSelect from '../components/ServerSelect.vue'
 
@@ -16,7 +17,7 @@ const { t, locale } = useI18n()
 
 const formRef = ref()
 const submitting = ref(false)
-const servers = ref([])
+const servers = ref<ServerOption[]>([])
 const serversLoading = ref(false)
 const serversError = ref('')
 
@@ -25,6 +26,14 @@ const form = reactive({
   username: '',
   password: '',
 })
+
+// ServerSelect 要求 serverId 必填，这里把可选的接口字段归一化。
+const serverOptions = computed(() =>
+  servers.value.map((server) => ({
+    serverId: server.serverId || '',
+    description: server.description,
+  })),
+)
 
 const rules = computed(() => ({
   serverId: [{ required: true, message: t('validation.serverRequired'), trigger: 'change' }],
@@ -50,10 +59,14 @@ async function loadServers() {
   try {
     servers.value = await fetchServers()
     const requested = route.query.server
-    if (requested && servers.value.some((server) => server.serverId === requested)) {
+    if (
+      typeof requested === 'string' &&
+      servers.value.some((server) => server.serverId === requested)
+    ) {
       form.serverId = requested
     } else if (servers.value.length === 1) {
-      form.serverId = servers.value[0].serverId
+      const only = servers.value[0]?.serverId
+      if (only) form.serverId = only
     }
   } catch {
     servers.value = []
@@ -134,7 +147,7 @@ onMounted(loadServers)
           </template>
           <ServerSelect
             v-model="form.serverId"
-            :options="servers"
+            :options="serverOptions"
             :loading="serversLoading"
             :placeholder="t('login.serverPlaceholder')"
           />
