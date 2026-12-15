@@ -91,7 +91,7 @@ onMounted(loadServers)
   <div class="login-page">
     <div class="login-locale">
       <el-button size="small" round @click="toggleLocale">
-        {{ locale === 'en-US' ? '中文' : 'English' }}
+        {{ locale === 'en-US' ? t('header.languageZh') : t('header.languageEn') }}
       </el-button>
     </div>
 
@@ -126,7 +126,7 @@ onMounted(loadServers)
         hide-required-asterisk
         @submit.prevent="handleSubmit"
       >
-        <el-form-item prop="serverId">
+        <el-form-item prop="serverId" data-testid="login-server">
           <template #label>
             <span class="field-title">
               <el-icon><Monitor /></el-icon>{{ t('login.server') }}
@@ -140,7 +140,7 @@ onMounted(loadServers)
           />
         </el-form-item>
 
-        <el-form-item prop="username">
+        <el-form-item prop="username" data-testid="login-username">
           <template #label>
             <span class="field-title">
               <el-icon><User /></el-icon>{{ t('login.username') }}
@@ -154,7 +154,7 @@ onMounted(loadServers)
           />
         </el-form-item>
 
-        <el-form-item prop="password">
+        <el-form-item prop="password" data-testid="login-password">
           <template #label>
             <span class="field-title">
               <el-icon><Lock /></el-icon>{{ t('login.password') }}
@@ -176,6 +176,7 @@ onMounted(loadServers)
           native-type="submit"
           :loading="submitting"
           class="login-submit"
+          data-testid="login-submit"
         >
           {{ t('login.submit') }}
         </el-button>

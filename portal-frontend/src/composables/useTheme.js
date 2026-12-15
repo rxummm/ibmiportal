@@ -40,11 +40,13 @@ function persistTheme() {
 applyTheme()
 
 export function useTheme() {
-  const toggleTheme = () => {
-    isDark.value = !isDark.value
+  const setDark = (value) => {
+    isDark.value = Boolean(value)
     applyTheme()
     persistTheme()
   }
+
+  const toggleTheme = () => setDark(!isDark.value)
 
   const setThemeColor = (name) => {
     themeColor.value = normalizeColor(name)
@@ -52,5 +54,12 @@ export function useTheme() {
     persistTheme()
   }
 
-  return { isDark, themeColor, themeColors: THEME_COLORS, toggleTheme, setThemeColor }
+  return {
+    isDark,
+    themeColor,
+    themeColors: THEME_COLORS,
+    setDark,
+    toggleTheme,
+    setThemeColor,
+  }
 }

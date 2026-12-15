@@ -8,6 +8,7 @@ import {
   Brush,
   Check,
   CircleCheckFilled,
+  Clock,
   Close,
   Expand,
   Fold,
@@ -17,8 +18,10 @@ import {
   Lock,
   Monitor,
   Moon,
+  Search,
   Sunny,
   SwitchButton,
+  User,
 } from '@element-plus/icons-vue'
 import { fetchServers } from '../api/portal'
 import { useSessionStore } from '../stores/session'
@@ -28,10 +31,13 @@ import { useTheme } from '../composables/useTheme'
 import { setLocale } from '../i18n'
 import { STORAGE_KEYS } from '../constants/storageKeys'
 import { readString, writeString } from '../utils/storage'
+import { formatRemaining, remainingMs } from '../utils/session'
+import CommandPalette from '../components/CommandPalette.vue'
 import MenuIcon from '../components/MenuIcon.vue'
 import MenuItem from '../components/MenuItem.vue'
 import NotificationCenter from '../components/NotificationCenter.vue'
 import TagsView from '../components/TagsView.vue'
+import UserProfileDialog from '../components/UserProfileDialog.vue'
 
 const session = useSessionStore()
 const menu = useMenuStore()
@@ -74,8 +80,24 @@ function goPassword() {
   router.push({ name: 'password' })
 }
 
+/* ---------------- 个人资料弹窗 ---------------- */
+const profileVisible = ref(false)
+
+/**
+ * 后端菜单之外的工具页入口：监控 / 帮助 / 关于。
+ * 若后端菜单已经返回同路径，则不再重复渲染。
+ */
+const utilityMenus = computed(() =>
+  [
+    { path: '/monitor', titleKey: 'menu.monitor', icon: 'Monitor' },
+    { path: '/help', titleKey: 'menu.help', icon: 'QuestionFilled' },
+    { path: '/about', titleKey: 'menu.about', icon: 'InfoFilled' },
+  ].filter((item) => !menu.findByPath(item.path)),
+)
+
 function handleUserCommand(command) {
-  if (command === 'password') goPassword()
+  if (command === 'profile') profileVisible.value = true
+  else if (command === 'password') goPassword()
   else if (command === 'access') router.push('/access')
   else if (command === 'logout') handleLogout()
 }
@@ -102,6 +124,23 @@ function handleThemeColor(name) {
 
 function toggleLocale() {
   setLocale(locale.value === 'en-US' ? 'zh-CN' : 'en-US')
+}
+
+/* ---------------- 命令面板 ---------------- */
+const paletteRef = ref(null)
+// 快捷键提示按平台显示：Mac 用 ⌘K，其余用 Ctrl K。
+const shortcutLabel = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K'
+
+function openPalette() {
+  paletteRef.value?.open()
+}
+
+function handlePaletteNavigate(path) {
+  handleMenuSelect(path)
+}
+
+function handlePaletteServer(serverId) {
+  handleServerChange(serverId)
 }
 
 /* ---------------- 用户 ---------------- */
@@ -144,6 +183,47 @@ async function handleServerChange(serverId) {
   router.replace({ name: 'login', query: { server: serverId } })
 }
 
+/* ---------------- 会话倒计时 / 自动登出 ---------------- */
+const now = ref(Date.now())
+const remaining = computed(() => remainingMs(session.expiresAt, now.value))
+const hasCountdown = computed(() => remaining.value !== null)
+const countdownText = computed(() =>
+  remaining.value === null ? '' : formatRemaining(remaining.value),
+)
+const expiringSoon = computed(() => remaining.value !== null && remaining.value <= 5 * 60 * 1000)
+let countdownTimer = null
+let expiredHandled = false
+
+/** 到期：清本地会话与标签，提示并回到登录页。 */
+async function expireSession() {
+  if (expiredHandled) return
+  expiredHandled = true
+  if (countdownTimer) {
+    clearInterval(countdownTimer)
+    countdownTimer = null
+  }
+  session.clear()
+  tagsStore.clear()
+  ElMessage.warning(t('header.sessionExpired'))
+  if (route.name !== 'login') {
+    await router.replace({ name: 'login', query: { redirect: route.fullPath } })
+  }
+}
+
+function tickCountdown() {
+  now.value = Date.now()
+  if (remaining.value === 0) expireSession()
+}
+
+// 重新登录后 expiresAt 变化：重置已处理标记，继续倒计时。
+watch(
+  () => session.expiresAt,
+  () => {
+    expiredHandled = false
+    now.value = Date.now()
+  },
+)
+
 /* ---------------- 登录成功欢迎提示 ---------------- */
 const welcomeVisible = ref(false)
 const welcomeName = ref('')
@@ -177,6 +257,8 @@ watch(
 
 onMounted(() => {
   document.addEventListener('fullscreenchange', syncFullscreen)
+  countdownTimer = setInterval(tickCountdown, 1000)
+  tickCountdown()
   fetchServers()
     .then((list) => {
       servers.value = Array.isArray(list) ? list : []
@@ -188,6 +270,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', syncFullscreen)
   if (welcomeTimer) clearTimeout(welcomeTimer)
+  if (countdownTimer) clearInterval(countdownTimer)
 })
 </script>
 
@@ -237,6 +320,12 @@ onBeforeUnmount(() => {
           @select="handleMenuSelect"
         >
           <MenuItem v-for="item in menu.items" :key="item.menuKey" :item="item" />
+          <el-menu-item v-for="item in utilityMenus" :key="item.path" :index="item.path">
+            <el-icon><MenuIcon :name="item.icon" /></el-icon>
+            <template #title>
+              <span class="menu-title">{{ t(item.titleKey) }}</span>
+            </template>
+          </el-menu-item>
         </el-menu>
       </el-scrollbar>
     </el-aside>
@@ -273,6 +362,18 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="header-right">
+          <el-tooltip :content="t('commandPalette.open')" placement="bottom">
+            <button
+              type="button"
+              class="header-action-btn command-trigger"
+              :aria-label="t('commandPalette.open')"
+              @click="openPalette"
+            >
+              <el-icon :size="16"><Search /></el-icon>
+              <kbd class="command-trigger__key">{{ shortcutLabel }}</kbd>
+            </button>
+          </el-tooltip>
+
           <el-select
             :model-value="session.serverId"
             size="small"
@@ -287,6 +388,22 @@ onBeforeUnmount(() => {
               :value="server.serverId"
             />
           </el-select>
+
+          <el-tooltip
+            v-if="hasCountdown"
+            :content="t('header.sessionRemaining', { time: countdownText })"
+            placement="bottom"
+          >
+            <span
+              class="session-countdown"
+              :class="{ 'is-warning': expiringSoon }"
+              role="timer"
+              :aria-label="t('header.sessionRemaining', { time: countdownText })"
+            >
+              <el-icon :size="14"><Clock /></el-icon>
+              <span>{{ countdownText }}</span>
+            </span>
+          </el-tooltip>
 
           <el-tooltip :content="t('header.themeColor')" placement="bottom">
             <el-dropdown trigger="click" @command="handleThemeColor">
@@ -367,7 +484,10 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
                 </el-dropdown-item>
-                <el-dropdown-item divided command="password">
+                <el-dropdown-item divided command="profile">
+                  <el-icon><User /></el-icon>{{ t('header.profile') }}
+                </el-dropdown-item>
+                <el-dropdown-item command="password">
                   <el-icon><Key /></el-icon>{{ t('header.password') }}
                 </el-dropdown-item>
                 <el-dropdown-item command="access">
@@ -396,6 +516,15 @@ onBeforeUnmount(() => {
       </el-main>
     </el-container>
   </el-container>
+
+  <UserProfileDialog v-model="profileVisible" />
+
+  <CommandPalette
+    ref="paletteRef"
+    :servers="servers"
+    @navigate="handlePaletteNavigate"
+    @select-server="handlePaletteServer"
+  />
 </template>
 
 <style scoped>
@@ -409,6 +538,35 @@ onBeforeUnmount(() => {
   gap: 2px;
   padding: 0 8px;
   font-size: var(--app-font-sm);
+}
+
+.command-trigger {
+  width: auto;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.command-trigger__key {
+  padding: 0 4px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-sm);
+  color: var(--app-text-muted);
+  font-family: inherit;
+  font-size: var(--app-font-xs);
+  line-height: 16px;
+}
+
+@media (max-width: 767px) {
+  .command-trigger__key {
+    display: none;
+  }
+}
+
+.menu-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .theme-color-dot {
@@ -440,6 +598,30 @@ onBeforeUnmount(() => {
 
 .header-server-select {
   width: 130px;
+}
+
+.session-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--app-radius-pill);
+  background: var(--app-tag-bg);
+  color: var(--app-text-secondary);
+  font-size: var(--app-font-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.session-countdown.is-warning {
+  background: color-mix(in srgb, var(--app-danger) 12%, transparent);
+  color: var(--app-danger);
+}
+
+@media (max-width: 767px) {
+  .session-countdown {
+    display: none;
+  }
 }
 
 .user-dropdown {

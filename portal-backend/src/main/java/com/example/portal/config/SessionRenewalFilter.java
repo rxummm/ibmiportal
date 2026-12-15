@@ -42,6 +42,7 @@ import java.time.Instant;
 public class SessionRenewalFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(SessionRenewalFilter.class);
+    private static final long DEFAULT_REFRESH_TTL_SECONDS = 604800;
 
     private final PortalProperties properties;
     private final SessionCookieService sessionCookieService;
@@ -97,9 +98,17 @@ public class SessionRenewalFilter extends OncePerRequestFilter {
             return;
         }
 
+        String refreshToken = sessionCookieService.readRefreshToken(request);
+        if (!StringUtils.hasText(refreshToken) || tokenRevocationService.isRevoked(refreshToken)) {
+            // No usable refresh token: the session cannot be extended.
+            sessionCookieService.clear(response);
+            writeUnauthorized(response);
+            return;
+        }
+
         ResponseEntity<String> upstream;
         try {
-            upstream = ibmiApiClient.refresh(token);
+            upstream = ibmiApiClient.refreshToken(refreshToken);
         } catch (UpstreamException ex) {
             // The API is unreachable: keep the current session and let the
             // request continue; the token may still be valid for a while.
@@ -118,6 +127,11 @@ public class SessionRenewalFilter extends OncePerRequestFilter {
             LoginResponse renewed = parse(upstream.getBody());
             if (renewed != null && StringUtils.hasText(renewed.getAccessToken())) {
                 sessionCookieService.writeToken(response, renewed.getAccessToken(), renewed.getExpiresIn());
+                if (StringUtils.hasText(renewed.getRefreshToken())) {
+                    long refreshTtl = renewed.getRefreshExpiresIn() > 0
+                            ? renewed.getRefreshExpiresIn() : DEFAULT_REFRESH_TTL_SECONDS;
+                    sessionCookieService.writeRefreshToken(response, renewed.getRefreshToken(), refreshTtl);
+                }
             }
         }
 

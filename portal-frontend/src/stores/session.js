@@ -1,12 +1,8 @@
 import { defineStore } from 'pinia'
 import { fetchMe, login as loginApi, logout as logoutApi } from '../api/portal'
+import { parseExpiry } from '../utils/session'
 import { useMenuStore } from './menu'
-
-function parseExpiry(value) {
-  if (!value) return 0
-  const time = typeof value === 'number' ? value : Date.parse(value)
-  return Number.isNaN(time) ? 0 : time
-}
+import { usePreferencesStore } from './preferences'
 
 /**
  * 会话状态。
@@ -52,6 +48,7 @@ export const useSessionStore = defineStore('session', {
           return
         }
         this.user = me
+        await this.loadPreferences()
         await this.loadMenus()
       } catch {
         this.clear()
@@ -79,6 +76,11 @@ export const useSessionStore = defineStore('session', {
       }
     },
 
+    /** 登录后从后端恢复主题 / 语言 / 表格密度；失败时保持本地偏好。 */
+    async loadPreferences() {
+      await usePreferencesStore().load()
+    },
+
     async login(credentials) {
       const res = await loginApi(credentials)
       const payload = res?.data ?? res ?? {}
@@ -96,6 +98,7 @@ export const useSessionStore = defineStore('session', {
       // 登录响应较简，再从 /me 补全 servers / expiresAt，并拉取菜单。
       await this.loadMe().catch(() => {})
       await this.loadMenus()
+      await this.loadPreferences()
 
       // 每次登录成功都生成新的提示对象，门户布局据此播放欢迎卡片。
       this.welcome = { username: this.username, at: Date.now() }
@@ -118,6 +121,7 @@ export const useSessionStore = defineStore('session', {
       this.user = null
       this.welcome = null
       useMenuStore().clear()
+      usePreferencesStore().reset()
     },
   },
 })

@@ -11,3 +11,7 @@ Thumbs.db
 !.vscode/extensions.json
 .idea
 *.log
+test-results
+playwright-report
+blob-report
+playwright/.cache

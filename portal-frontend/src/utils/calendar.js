@@ -56,6 +56,21 @@ export function isSameDay(a, b) {
   )
 }
 
+/** 所在周的周一（本地时间，零点）。 */
+export function startOfWeek(date) {
+  const offset = (date.getDay() + 6) % 7
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - offset)
+}
+
+/** 周视图的 7 个日期单元：周一为第一列。 */
+export function weekCells(anchor) {
+  const start = startOfWeek(anchor)
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index)
+    return { date, key: toDateKey(date), inMonth: true }
+  })
+}
+
 /** 闭区间内的所有日期（本地时间，逐日递增）。 */
 export function eachDate(from, to) {
   const days = []
@@ -146,6 +161,22 @@ export function dayType(date) {
 
 const lunarCache = new Map()
 
+/** 计算单日农历信息；lunar-javascript 缺失或日期越界时返回 null。 */
+function buildLunarInfo(date) {
+  try {
+    const value = Solar.fromDate(date).getLunar()
+    return {
+      month: Math.abs(value.getMonth()),
+      day: value.getDay(),
+      monthCn: value.getMonthInChinese(),
+      dayCn: value.getDayInChinese(),
+      text: `${value.getMonthInChinese()}月${value.getDayInChinese()}`,
+    }
+  } catch {
+    return null
+  }
+}
+
 /**
  * 农历信息：{ month, day, monthCn, dayCn, text }。
  * text 用于同步到 IBM i，例如“冬月十三”。
@@ -154,19 +185,7 @@ export function lunarInfo(date) {
   const key = toDateKey(date)
   if (lunarCache.has(key)) return lunarCache.get(key)
 
-  let info = null
-  try {
-    const value = Solar.fromDate(date).getLunar()
-    info = {
-      month: Math.abs(value.getMonth()),
-      day: value.getDay(),
-      monthCn: value.getMonthInChinese(),
-      dayCn: value.getDayInChinese(),
-      text: `${value.getMonthInChinese()}月${value.getDayInChinese()}`,
-    }
-  } catch {
-    info = null
-  }
+  const info = buildLunarInfo(date)
   lunarCache.set(key, info)
   return info
 }

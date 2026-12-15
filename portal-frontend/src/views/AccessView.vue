@@ -4,6 +4,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 // 组件名与路由 name 一致，keep-alive 的 include 才能命中缓存。
 defineOptions({ name: 'access' })
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import {
@@ -13,8 +14,17 @@ import {
   fetchAccessRequests,
   submitAccessRequest,
 } from '../api/access'
+import DataTable from '../components/DataTable.vue'
+import StatusTag from '../components/StatusTag.vue'
+import TableDensitySelect from '../components/TableDensitySelect.vue'
+import TimeText from '../components/TimeText.vue'
+import { dictMap } from '../constants/dict'
+import { useTablePage } from '../composables/useTablePage'
+import { useTablePreferences } from '../composables/useTablePreferences'
+import { formDraftKey, useFormDraft } from '../composables/useFormDraft'
 
 const { t, te } = useI18n()
+const router = useRouter()
 
 /* ---------------- 可申请菜单 ---------------- */
 const catalog = ref([])
@@ -28,14 +38,81 @@ const grantedError = ref(false)
 
 /* ---------------- 我的申请 ---------------- */
 const requests = ref([])
-const requestsLoading = ref(false)
 const requestsError = ref(false)
+// 申请列表由后端一次性返回，前端分页展示；页码从 0 开始。
+const {
+  page: requestsPage,
+  size: requestsSize,
+  total: requestsTotal,
+  loading: requestsLoading,
+  handlePageChange: handleRequestsPageChange,
+  handleSizeChange: handleRequestsSizeChange,
+  resetPage: resetRequestsPage,
+} = useTablePage()
+
+const pagedRequests = computed(() => {
+  const start = requestsPage.value * requestsSize.value
+  return requests.value.slice(start, start + requestsSize.value)
+})
+
+const requestStatusMap = dictMap('REQUEST_STATUS')
+const requestTypeMap = dictMap('REQUEST_TYPE')
+
+/* ---------------- 表格偏好（行密度 / 列宽） ---------------- */
+// density 是全局共享 ref，所有表格的切换控件保持同步。
+const {
+  density,
+  columnWidth: catalogColumnWidth,
+  handleHeaderDragend: handleCatalogHeaderDragend,
+} = useTablePreferences('access.catalog')
+const {
+  columnWidth: grantedColumnWidth,
+  handleHeaderDragend: handleGrantedHeaderDragend,
+} = useTablePreferences('access.granted')
+
+const noAcl = computed(() => !catalog.value.length && !granted.value.length)
+
+function handleCatalogEmptyAction() {
+  if (noAcl.value) router.push('/')
+  else loadCatalog()
+}
+
+const requestColumns = computed(() => [
+  { key: 'MENU_KEY', label: t('access.menuName'), minWidth: 180, showOverflowTooltip: false },
+  { key: 'REQUEST_TYPE', label: t('access.requestType'), width: 100 },
+  { key: 'STATUS', label: t('access.status'), width: 110 },
+  { key: 'PROGRESS', label: t('access.progress'), minWidth: 320, showOverflowTooltip: false },
+  { key: 'REASON', label: t('access.reason'), minWidth: 220 },
+  { key: 'CREATED_AT', label: t('access.createdAt'), width: 180 },
+  { key: 'APPROVE_NOTE', label: t('access.approveNote'), minWidth: 200 },
+  {
+    key: 'actions',
+    label: t('access.action'),
+    width: 120,
+    align: 'right',
+    showOverflowTooltip: false,
+  },
+])
 
 /* ---------------- 申请 / 取消对话框 ---------------- */
 const dialogVisible = ref(false)
 const submitting = ref(false)
+const draftReady = ref(false)
 const formRef = ref()
 const form = reactive({ menuKey: '', reason: '', requestType: 'GRANT' })
+
+// 草稿按「申请类型 + 菜单」隔离，取消对话框后重新打开仍能恢复原因。
+const accessDraftKey = computed(() =>
+  form.menuKey ? formDraftKey(`access-${form.requestType}`, String(form.menuKey)) : '',
+)
+const { restore: restoreAccessDraft, clear: clearAccessDraft } = useFormDraft(
+  accessDraftKey,
+  form,
+  {
+    pick: ['reason'],
+    enabled: () => dialogVisible.value && draftReady.value,
+  },
+)
 
 const isRevoke = computed(() => form.requestType === 'REVOKE')
 const dialogTitle = computed(() =>
@@ -105,6 +182,35 @@ function isPending(status) {
   return String(status || '').toUpperCase() === 'PENDING'
 }
 
+/* ---------------- 申请进度（提交 → 审批 → 生效/拒绝） ---------------- */
+function normalizedStatus(status) {
+  return String(status || '').toUpperCase()
+}
+
+/** el-steps 的 active：PENDING 停在审批，REJECTED 停在结果，APPROVED 全部完成。 */
+function requestStepActive(status) {
+  const value = normalizedStatus(status)
+  if (value === 'APPROVED') return 3
+  if (value === 'REJECTED') return 2
+  return 1
+}
+
+function requestStepStatus(status) {
+  const value = normalizedStatus(status)
+  if (value === 'REJECTED') return 'error'
+  if (value === 'CANCELLED') return 'wait'
+  if (value === 'APPROVED') return 'success'
+  return 'process'
+}
+
+function requestOutcomeLabel(status) {
+  const value = normalizedStatus(status)
+  if (value === 'APPROVED') return t('access.stepApproved')
+  if (value === 'REJECTED') return t('access.stepRejected')
+  if (value === 'CANCELLED') return t('access.stepCancelled')
+  return t('access.stepPending')
+}
+
 /* ---------------- 标签文案 / 语义类型 ---------------- */
 function levelLabel(level) {
   const value = Number(level)
@@ -118,56 +224,6 @@ function levelTagType(level) {
   if (value === 0) return 'info'
   if (value === 1) return 'warning'
   return 'success'
-}
-
-function requestTypeCode(row) {
-  return String(row?.REQUEST_TYPE || 'GRANT').toUpperCase()
-}
-
-function requestTypeLabel(row) {
-  return requestTypeCode(row) === 'REVOKE'
-    ? t('access.requestTypeValue.REVOKE')
-    : t('access.requestTypeValue.GRANT')
-}
-
-function requestTypeTagType(row) {
-  return requestTypeCode(row) === 'REVOKE' ? 'warning' : 'success'
-}
-
-function statusLabel(status) {
-  switch (String(status || '').toUpperCase()) {
-    case 'PENDING':
-      return t('access.statusValue.PENDING')
-    case 'APPROVED':
-      return t('access.statusValue.APPROVED')
-    case 'REJECTED':
-      return t('access.statusValue.REJECTED')
-    case 'CANCELLED':
-      return t('access.statusValue.CANCELLED')
-    default:
-      return status || '-'
-  }
-}
-
-function statusTagType(status) {
-  switch (String(status || '').toUpperCase()) {
-    case 'PENDING':
-      return 'warning'
-    case 'APPROVED':
-      return 'success'
-    case 'REJECTED':
-      return 'danger'
-    case 'CANCELLED':
-      return 'info'
-    default:
-      return 'info'
-  }
-}
-
-function formatDate(value) {
-  if (!value) return '-'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString()
 }
 
 /* ---------------- 数据加载 ---------------- */
@@ -209,6 +265,11 @@ async function loadRequests() {
     requestsError.value = true
     requests.value = []
   } finally {
+    requestsTotal.value = requests.value.length
+    // 撤回后当前页可能越界，回到第一页避免出现空白页。
+    if (requestsPage.value > 0 && requestsPage.value * requestsSize.value >= requestsTotal.value) {
+      resetRequestsPage()
+    }
     requestsLoading.value = false
   }
 }
@@ -220,15 +281,20 @@ async function refreshAll() {
 
 /* ---------------- 申请 / 取消 ---------------- */
 function openDialog(row, requestType) {
+  draftReady.value = false
   form.menuKey = row.menuKey
   form.reason = ''
   form.requestType = requestType
   dialogVisible.value = true
-  nextTick(() => formRef.value?.clearValidate())
+  nextTick(() => {
+    restoreAccessDraft()
+    draftReady.value = true
+    formRef.value?.clearValidate()
+  })
 }
 
 async function handleSubmit() {
-  if (!formRef.value) return
+  if (submitting.value || !formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
 
@@ -242,6 +308,7 @@ async function handleSubmit() {
     ElMessage.success(
       isRevoke.value ? t('access.revokeSubmitSuccess') : t('access.submitSuccess'),
     )
+    clearAccessDraft()
     dialogVisible.value = false
     await refreshAll()
   } catch {
@@ -291,15 +358,18 @@ onMounted(() => {
       <template #header>
         <div class="card-header">
           <span>{{ t('access.catalogTitle') }}</span>
-          <el-button
-            plain
-            :icon="Refresh"
-            size="small"
-            :loading="catalogLoading"
-            @click="loadCatalog"
-          >
-            {{ t('common.refresh') }}
-          </el-button>
+          <div class="toolbar">
+            <TableDensitySelect v-model="density" />
+            <el-button
+              plain
+              :icon="Refresh"
+              size="small"
+              :loading="catalogLoading"
+              @click="loadCatalog"
+            >
+              {{ t('common.refresh') }}
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -316,22 +386,53 @@ onMounted(() => {
         </el-button>
       </el-alert>
 
-      <el-table v-loading="catalogLoading" :data="catalog" border stripe>
-        <el-table-column prop="menuKey" :label="t('access.menuKey')" min-width="140" />
-        <el-table-column :label="t('access.menuName')" min-width="180">
+      <el-table
+        v-loading="catalogLoading"
+        :data="catalog"
+        :size="density"
+        border
+        stripe
+        @header-dragend="handleCatalogHeaderDragend"
+      >
+        <el-table-column
+          prop="menuKey"
+          :label="t('access.menuKey')"
+          :width="catalogColumnWidth('menuKey')"
+          :min-width="catalogColumnWidth('menuKey') ? undefined : 140"
+        />
+        <el-table-column
+          prop="menuName"
+          :label="t('access.menuName')"
+          :width="catalogColumnWidth('menuName')"
+          :min-width="catalogColumnWidth('menuName') ? undefined : 180"
+        >
           <template #default="{ row }">{{ translateTitle(row.titleKey) || row.menuKey }}</template>
         </el-table-column>
-        <el-table-column :label="t('access.path')" min-width="160">
+        <el-table-column
+          prop="path"
+          :label="t('access.path')"
+          :width="catalogColumnWidth('path')"
+          :min-width="catalogColumnWidth('path') ? undefined : 160"
+        >
           <template #default="{ row }">{{ row.path || '-' }}</template>
         </el-table-column>
-        <el-table-column :label="t('access.level')" width="130">
+        <el-table-column
+          prop="level"
+          :label="t('access.level')"
+          :width="catalogColumnWidth('level', 130)"
+        >
           <template #default="{ row }">
             <el-tag :type="levelTagType(row.level)" size="small">
               {{ levelLabel(row.level) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('access.action')" width="120" align="right">
+        <el-table-column
+          prop="actions"
+          :label="t('access.action')"
+          :width="catalogColumnWidth('actions', 120)"
+          align="right"
+        >
           <template #default="{ row }">
             <div class="row-actions">
               <el-tag v-if="hasPending(row.menuKey)" type="warning" size="small">
@@ -350,7 +451,11 @@ onMounted(() => {
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty :description="t('access.catalogEmpty')" :image-size="64" />
+          <el-empty :description="t('access.catalogEmptyHint')" :image-size="64">
+            <el-button plain @click="handleCatalogEmptyAction">
+              {{ noAcl ? t('common.backToHome') : t('common.refresh') }}
+            </el-button>
+          </el-empty>
         </template>
       </el-table>
     </el-card>
@@ -360,15 +465,18 @@ onMounted(() => {
       <template #header>
         <div class="card-header">
           <span>{{ t('access.grantedTitle') }}</span>
-          <el-button
-            plain
-            :icon="Refresh"
-            size="small"
-            :loading="grantedLoading"
-            @click="loadGranted"
-          >
-            {{ t('common.refresh') }}
-          </el-button>
+          <div class="toolbar">
+            <TableDensitySelect v-model="density" />
+            <el-button
+              plain
+              :icon="Refresh"
+              size="small"
+              :loading="grantedLoading"
+              @click="loadGranted"
+            >
+              {{ t('common.refresh') }}
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -385,15 +493,42 @@ onMounted(() => {
         </el-button>
       </el-alert>
 
-      <el-table v-loading="grantedLoading" :data="granted" border stripe>
-        <el-table-column prop="menuKey" :label="t('access.menuKey')" min-width="140" />
-        <el-table-column :label="t('access.menuName')" min-width="180">
+      <el-table
+        v-loading="grantedLoading"
+        :data="granted"
+        :size="density"
+        border
+        stripe
+        @header-dragend="handleGrantedHeaderDragend"
+      >
+        <el-table-column
+          prop="menuKey"
+          :label="t('access.menuKey')"
+          :width="grantedColumnWidth('menuKey')"
+          :min-width="grantedColumnWidth('menuKey') ? undefined : 140"
+        />
+        <el-table-column
+          prop="menuName"
+          :label="t('access.menuName')"
+          :width="grantedColumnWidth('menuName')"
+          :min-width="grantedColumnWidth('menuName') ? undefined : 180"
+        >
           <template #default="{ row }">{{ translateTitle(row.titleKey) || row.menuKey }}</template>
         </el-table-column>
-        <el-table-column :label="t('access.path')" min-width="160">
+        <el-table-column
+          prop="path"
+          :label="t('access.path')"
+          :width="grantedColumnWidth('path')"
+          :min-width="grantedColumnWidth('path') ? undefined : 160"
+        >
           <template #default="{ row }">{{ row.path || '-' }}</template>
         </el-table-column>
-        <el-table-column :label="t('access.action')" width="120" align="right">
+        <el-table-column
+          prop="actions"
+          :label="t('access.action')"
+          :width="grantedColumnWidth('actions', 120)"
+          align="right"
+        >
           <template #default="{ row }">
             <div class="row-actions">
               <el-tag v-if="hasPending(row.menuKey)" type="warning" size="small">
@@ -406,95 +541,100 @@ onMounted(() => {
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty :description="t('access.grantedEmpty')" :image-size="64" />
+          <el-empty :description="t('access.grantedEmptyHint')" :image-size="64">
+            <el-button plain @click="loadGranted">{{ t('common.refresh') }}</el-button>
+          </el-empty>
         </template>
       </el-table>
     </el-card>
 
     <!-- 我的申请 -->
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span>{{ t('access.myRequestsTitle') }}</span>
-          <el-button
-            plain
-            :icon="Refresh"
-            size="small"
-            :loading="requestsLoading"
-            @click="loadRequests"
-          >
-            {{ t('common.refresh') }}
+    <DataTable
+      :title="t('access.myRequestsTitle')"
+      :data="pagedRequests"
+      :loading="requestsLoading"
+      :total="requestsTotal"
+      :page="requestsPage"
+      :size="requestsSize"
+      :columns="requestColumns"
+      table-id="access.requests"
+      @update:page="handleRequestsPageChange"
+      @update:size="handleRequestsSizeChange"
+    >
+      <template #toolbar>
+        <el-alert
+          v-if="requestsError"
+          type="error"
+          :title="t('access.requestsLoadFailed')"
+          show-icon
+          :closable="false"
+        >
+          <el-button link type="primary" @click="loadRequests">
+            {{ t('common.reload') }}
           </el-button>
-        </div>
+        </el-alert>
       </template>
 
-      <el-alert
-        v-if="requestsError"
-        type="error"
-        :title="t('access.requestsLoadFailed')"
-        show-icon
-        :closable="false"
-        class="mb16"
-      >
-        <el-button link type="primary" @click="loadRequests">
-          {{ t('common.reload') }}
+      <template #actions>
+        <el-button
+          plain
+          :icon="Refresh"
+          size="small"
+          :loading="requestsLoading"
+          @click="loadRequests"
+        >
+          {{ t('common.refresh') }}
         </el-button>
-      </el-alert>
+      </template>
 
-      <el-table v-loading="requestsLoading" :data="requests" border stripe>
-        <el-table-column :label="t('access.menuName')" min-width="180">
-          <template #default="{ row }">
-            <div class="cell-main">{{ menuLabel(row.MENU_KEY) }}</div>
-            <div v-if="menuTitleOf(row.MENU_KEY)" class="cell-sub">{{ row.MENU_KEY }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('access.requestType')" width="100">
-          <template #default="{ row }">
-            <el-tag :type="requestTypeTagType(row)" size="small" effect="plain">
-              {{ requestTypeLabel(row) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('access.status')" width="110">
-          <template #default="{ row }">
-            <el-tag :type="statusTagType(row.STATUS)" size="small">
-              {{ statusLabel(row.STATUS) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="REASON"
-          :label="t('access.reason')"
-          min-width="220"
-          show-overflow-tooltip
-        />
-        <el-table-column :label="t('access.createdAt')" width="180">
-          <template #default="{ row }">{{ formatDate(row.CREATED_AT) }}</template>
-        </el-table-column>
-        <el-table-column :label="t('access.approveNote')" min-width="200" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.APPROVE_NOTE || '-' }}</template>
-        </el-table-column>
-        <el-table-column :label="t('access.action')" width="120" align="right">
-          <template #default="{ row }">
-            <div class="row-actions">
-              <el-button
-                v-if="isPending(row.STATUS)"
-                link
-                type="warning"
-                :loading="cancelingId === String(row.ID || '')"
-                @click="handleCancel(row)"
-              >
-                {{ t('access.withdraw') }}
-              </el-button>
-              <span v-else class="text-muted">-</span>
-            </div>
-          </template>
-        </el-table-column>
-        <template #empty>
-          <el-empty :description="t('access.requestsEmpty')" :image-size="64" />
-        </template>
-      </el-table>
-    </el-card>
+      <template #empty>
+        <el-empty :description="t('access.requestsEmptyHint')" :image-size="64">
+          <el-button plain @click="loadRequests">{{ t('common.refresh') }}</el-button>
+        </el-empty>
+      </template>
+
+      <template #cell-MENU_KEY="{ row }">
+        <div class="cell-main">{{ menuLabel(row.MENU_KEY) }}</div>
+        <div v-if="menuTitleOf(row.MENU_KEY)" class="cell-sub">{{ row.MENU_KEY }}</div>
+      </template>
+      <template #cell-REQUEST_TYPE="{ value }">
+        <StatusTag :value="value || 'GRANT'" :map="requestTypeMap" />
+      </template>
+      <template #cell-STATUS="{ value }">
+        <StatusTag :value="value" :map="requestStatusMap" />
+      </template>
+      <template #cell-PROGRESS="{ row }">
+        <el-steps
+          :active="requestStepActive(row.STATUS)"
+          :process-status="requestStepStatus(row.STATUS)"
+          finish-status="success"
+          simple
+          class="request-steps"
+        >
+          <el-step :title="t('access.stepSubmitted')" />
+          <el-step :title="t('access.stepReview')" />
+          <el-step :title="requestOutcomeLabel(row.STATUS)" />
+        </el-steps>
+      </template>
+      <template #cell-CREATED_AT="{ value }">
+        <TimeText :value="value" />
+      </template>
+      <template #cell-APPROVE_NOTE="{ value }">{{ value || '-' }}</template>
+      <template #cell-actions="{ row }">
+        <div class="row-actions">
+          <el-button
+            v-if="isPending(row.STATUS)"
+            link
+            type="warning"
+            :loading="cancelingId === String(row.ID || '')"
+            @click="handleCancel(row)"
+          >
+            {{ t('access.withdraw') }}
+          </el-button>
+          <span v-else class="text-muted">-</span>
+        </div>
+      </template>
+    </DataTable>
 
     <!-- 申请 / 取消对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px">
@@ -574,5 +714,14 @@ onMounted(() => {
   gap: 8px;
   font-size: var(--app-font-xs);
   color: var(--app-text-secondary);
+}
+
+.request-steps {
+  min-width: 280px;
+  background: transparent;
+}
+
+.request-steps :deep(.el-step__title) {
+  font-size: var(--app-font-xs);
 }
 </style>

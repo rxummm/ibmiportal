@@ -1,7 +1,9 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search } from '@element-plus/icons-vue'
+import TableDensitySelect from './TableDensitySelect.vue'
+import { useTablePreferences } from '../composables/useTablePreferences'
 
 // 实体分页表格：列可由调用方显式声明，也可由第一条记录动态推导；
 // 表头优先用 i18n（<namespace>.<field>），单元格可用 #cell-<field> 插槽自定义。
@@ -32,6 +34,8 @@ const props = defineProps({
   initialFilters: { type: Object, default: null },
   /** 外部快速筛选词：传入时隐藏内部输入框（输入框放在父级工具栏） */
   filterTerm: { type: String, default: null },
+  /** 列宽 / 行密度持久化的表格标识；提供后显示行密度切换 */
+  tableId: { type: String, default: '' },
 })
 
 const emit = defineEmits(['loaded', 'selection-change', 'update:page', 'update:size', 'filtered-count'])
@@ -52,10 +56,23 @@ const nextCursor = ref('')
 const loadingMore = ref(false)
 // 前端快速筛选：只过滤已加载的数据，不请求后端。
 const quickTerm = ref('')
+// 搜索输入防抖：输入停止 300ms 后才重新过滤，避免长列表逐字抖动。
+const DEBOUNCE_MS = 300
+const rawTerm = computed(() => (props.filterTerm === null ? quickTerm.value : props.filterTerm))
+const debouncedTerm = ref(rawTerm.value)
+let debounceTimer = null
+watch(rawTerm, (value) => {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  debounceTimer = setTimeout(() => {
+    debouncedTerm.value = value ?? ''
+    debounceTimer = null
+  }, DEBOUNCE_MS)
+})
 
-const effectiveTerm = computed(() =>
-  props.filterTerm === null ? quickTerm.value : props.filterTerm,
-)
+const effectiveTerm = computed(() => debouncedTerm.value)
+
+// 列宽 / 行密度偏好（按 tableId 持久化）。
+const { density, columnWidth, handleHeaderDragend } = useTablePreferences(props.tableId)
 
 const visibleRecords = computed(() => {
   const term = effectiveTerm.value.trim().toLowerCase()
@@ -94,21 +111,48 @@ const columns = computed(() => {
   return Object.keys(first).map((key) => normalizeColumn({ key }))
 })
 
+/* ---------------- 请求取消 ---------------- */
+// 每次加载都取消上一次请求；序号兜底防止忽略 signal 的加载器把旧结果写回。
+let requestController = null
+let requestSeq = 0
+
+function beginRequest() {
+  requestController?.abort()
+  requestController = new AbortController()
+  return { signal: requestController.signal, seq: ++requestSeq }
+}
+
+function isCurrent(seq) {
+  return seq === requestSeq
+}
+
+function isCanceled(error, signal) {
+  return (
+    signal.aborted ||
+    error?.code === 'ERR_CANCELED' ||
+    error?.name === 'CanceledError' ||
+    error?.name === 'AbortError'
+  )
+}
+
 /** 加载更多模式：afterOrderId 为空表示第一页；append 为 true 时追加到现有数据。 */
 async function loadMorePage(afterOrderId, append) {
   if (typeof props.loadMore !== 'function') return
+  const { signal, seq } = beginRequest()
   if (append) loadingMore.value = true
   else loading.value = true
   failed.value = false
   try {
-    const result = await props.loadMore(afterOrderId, size.value, activeFilters.value)
+    const result = await props.loadMore(afterOrderId, size.value, activeFilters.value, { signal })
+    if (!isCurrent(seq)) return
     const items = Array.isArray(result?.records) ? result.records : []
     records.value = append ? [...records.value, ...items] : items
     hasMore.value = Boolean(result?.hasMore)
     nextCursor.value = result?.nextCursor ?? ''
     total.value = records.value.length
     emit('loaded', { records: records.value, total: total.value })
-  } catch {
+  } catch (error) {
+    if (isCanceled(error, signal) || !isCurrent(seq)) return
     failed.value = true
     if (!append) {
       records.value = []
@@ -116,27 +160,35 @@ async function loadMorePage(afterOrderId, append) {
       emit('loaded', { records: [], total: 0 })
     }
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (isCurrent(seq)) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
 async function reload() {
   if (props.mode === 'loadMore') return loadMorePage('', false)
+  const { signal, seq } = beginRequest()
   loading.value = true
   failed.value = false
   try {
-    const result = await props.load(page.value, size.value, activeFilters.value)
+    const result = await props.load(page.value, size.value, activeFilters.value, { signal })
+    if (!isCurrent(seq)) return
     records.value = result.records
     total.value = result.total
     emit('loaded', { records: result.records, total: result.total })
-  } catch {
+  } catch (error) {
+    if (isCanceled(error, signal) || !isCurrent(seq)) return
     failed.value = true
     records.value = []
     total.value = 0
     emit('loaded', { records: [], total: 0 })
   } finally {
-    loading.value = false
+    if (isCurrent(seq)) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
@@ -218,9 +270,20 @@ function clearSelection() {
   tableRef.value?.clearSelection()
 }
 
+/** 已保存列宽时不再设置 min-width，避免两者同时生效。 */
+function columnMinWidth(column) {
+  if (columnWidth(column.key, column.width)) return undefined
+  return column.minWidth
+}
+
 defineExpose({ reload, search, reloadAfterDelete, clearSelection })
 
 onMounted(reload)
+
+onBeforeUnmount(() => {
+  requestController?.abort()
+  if (debounceTimer) clearTimeout(debounceTimer)
+})
 </script>
 
 <template>
@@ -236,8 +299,9 @@ onMounted(reload)
       <el-button link type="primary" @click="reload">{{ t('common.reload') }}</el-button>
     </el-alert>
 
-    <div v-if="quickFilter && filterTerm === null && records.length" class="table-toolbar">
+    <div v-if="tableId || (quickFilter && filterTerm === null && records.length)" class="table-toolbar">
       <el-input
+        v-if="quickFilter && filterTerm === null && records.length"
         v-model="quickTerm"
         :placeholder="t('table.quickFilterPlaceholder')"
         :aria-label="t('table.quickFilter')"
@@ -248,18 +312,21 @@ onMounted(reload)
           <el-icon><Search /></el-icon>
         </template>
       </el-input>
-      <span class="quick-filter-count">
+      <span v-if="quickFilter && filterTerm === null && records.length" class="quick-filter-count">
         {{ t('table.quickFilterCount', { shown: visibleRecords.length, total: records.length }) }}
       </span>
+      <TableDensitySelect v-if="tableId" v-model="density" class="table-toolbar__density" />
     </div>
 
     <el-table
       ref="tableRef"
       v-loading="loading"
       :data="visibleRecords"
+      :size="density"
       border
       stripe
       class="table-wrapper"
+      @header-dragend="handleHeaderDragend"
       @selection-change="handleSelectionChange"
     >
       <el-table-column v-if="selectable" type="selection" width="44" />
@@ -268,8 +335,8 @@ onMounted(reload)
         :key="column.key"
         :prop="column.key"
         :label="column.label"
-        :width="column.width"
-        :min-width="column.width ? undefined : column.minWidth"
+        :width="columnWidth(column.key, column.width)"
+        :min-width="columnMinWidth(column)"
         :align="column.align"
         :show-overflow-tooltip="column.showOverflowTooltip"
       >
@@ -280,7 +347,9 @@ onMounted(reload)
         </template>
       </el-table-column>
       <template #empty>
-        <el-empty :description="t('table.empty')" :image-size="64" />
+        <slot name="empty">
+          <el-empty :description="t('table.empty')" :image-size="64" />
+        </slot>
       </template>
     </el-table>
 
@@ -330,6 +399,10 @@ onMounted(reload)
 .quick-filter-count {
   color: var(--app-text-muted);
   font-size: var(--app-font-xs);
+}
+
+.table-toolbar__density {
+  margin-left: auto;
 }
 
 .quick-filter-summary {

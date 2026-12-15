@@ -36,6 +36,8 @@ export const useMenuStore = defineStore('menu', {
   state: () => ({
     items: [],
     loaded: false,
+    /** 菜单是否正在加载（首页首屏骨架屏使用） */
+    loading: false,
   }),
 
   getters: {
@@ -57,10 +59,15 @@ export const useMenuStore = defineStore('menu', {
 
   actions: {
     async load() {
-      const menus = await fetchMenus()
-      this.items = Array.isArray(menus) ? menus : []
-      this.loaded = true
-      return this.items
+      this.loading = true
+      try {
+        const menus = await fetchMenus()
+        this.items = Array.isArray(menus) ? menus : []
+        this.loaded = true
+        return this.items
+      } finally {
+        this.loading = false
+      }
     },
 
     setMenus(items) {
@@ -95,6 +102,7 @@ export const useMenuStore = defineStore('menu', {
     clear() {
       this.items = []
       this.loaded = false
+      this.loading = false
     },
   },
 })

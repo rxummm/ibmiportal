@@ -13,11 +13,15 @@ import javax.servlet.http.HttpServletResponse;
 import java.time.Duration;
 
 /**
- * Reads and writes the httpOnly session cookie that carries the user JWT.
- * The token itself is never logged or returned in a response body.
+ * Reads and writes the httpOnly session cookies: the short-lived access token
+ * (sent to the API) and the long-lived refresh token (scoped to the portal, so
+ * it is never proxied). Tokens are never logged or returned in a body.
  */
 @Service
 public class SessionCookieService {
+
+    private static final long DEFAULT_ACCESS_MAX_AGE = 1800;
+    private static final long DEFAULT_REFRESH_MAX_AGE = 604800;
 
     private final PortalProperties properties;
     private final TokenRevocationService tokenRevocationService;
@@ -28,27 +32,28 @@ public class SessionCookieService {
     }
 
     public void writeToken(HttpServletResponse response, String token, long maxAgeSeconds) {
-        long maxAge = maxAgeSeconds > 0 ? maxAgeSeconds : 1800;
-        response.addHeader(HttpHeaders.SET_COOKIE, build(token, Duration.ofSeconds(maxAge)).toString());
+        long maxAge = maxAgeSeconds > 0 ? maxAgeSeconds : DEFAULT_ACCESS_MAX_AGE;
+        write(response, properties.getCookie().getName(), token, maxAge, properties.getCookie().getPath());
+    }
+
+    public void writeRefreshToken(HttpServletResponse response, String token, long maxAgeSeconds) {
+        long maxAge = maxAgeSeconds > 0 ? maxAgeSeconds : DEFAULT_REFRESH_MAX_AGE;
+        write(response, properties.getCookie().getRefreshName(), token, maxAge,
+                properties.getCookie().getRefreshPath());
     }
 
     public void clear(HttpServletResponse response) {
-        response.addHeader(HttpHeaders.SET_COOKIE, build("", Duration.ZERO).toString());
+        write(response, properties.getCookie().getName(), "", 0, properties.getCookie().getPath());
+        write(response, properties.getCookie().getRefreshName(), "", 0,
+                properties.getCookie().getRefreshPath());
     }
 
     public String readToken(HttpServletRequest request) {
-        Cookie[] cookies = request.getCookies();
-        if (cookies == null) {
-            return null;
-        }
-        String name = properties.getCookie().getName();
-        for (Cookie cookie : cookies) {
-            if (name.equals(cookie.getName())) {
-                String value = cookie.getValue();
-                return StringUtils.hasText(value) ? value : null;
-            }
-        }
-        return null;
+        return read(request, properties.getCookie().getName());
+    }
+
+    public String readRefreshToken(HttpServletRequest request) {
+        return read(request, properties.getCookie().getRefreshName());
     }
 
     public String requireToken(HttpServletRequest request) {
@@ -60,23 +65,46 @@ public class SessionCookieService {
     }
 
     /**
-     * Adds the current cookie's JWT to the revocation list, so a copied cookie
-     * stops working before its natural expiry.
+     * Adds both session tokens to the revocation list, so copied cookies stop
+     * working before their natural expiry.
      */
     public void revoke(HttpServletRequest request) {
-        String token = readToken(request);
+        revokeToken(readToken(request));
+        revokeToken(readRefreshToken(request));
+    }
+
+    private void revokeToken(String token) {
         if (token != null) {
             tokenRevocationService.revoke(token);
         }
     }
 
-    private ResponseCookie build(String value, Duration maxAge) {
+    private String read(HttpServletRequest request, String name) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) {
+            return null;
+        }
+        for (Cookie cookie : cookies) {
+            if (name.equals(cookie.getName())) {
+                String value = cookie.getValue();
+                return StringUtils.hasText(value) ? value : null;
+            }
+        }
+        return null;
+    }
+
+    private void write(HttpServletResponse response, String name, String value, long maxAgeSeconds, String path) {
+        response.addHeader(HttpHeaders.SET_COOKIE,
+                build(name, value, Duration.ofSeconds(maxAgeSeconds), path).toString());
+    }
+
+    private ResponseCookie build(String name, String value, Duration maxAge, String path) {
         PortalProperties.Cookie cookie = properties.getCookie();
-        return ResponseCookie.from(cookie.getName(), value)
+        return ResponseCookie.from(name, value)
                 .httpOnly(true)
                 .secure(cookie.isSecure())
                 .sameSite("Lax")
-                .path("/")
+                .path(path)
                 .maxAge(maxAge)
                 .build();
     }

@@ -49,7 +49,12 @@ public class PortalProperties {
 
     public static class Cookie {
 
+        /** Access token cookie used to call the API. */
         private String name = "PORTAL_TOKEN";
+        private String path = "/";
+        /** Long-lived refresh token cookie, scoped to the portal. */
+        private String refreshName = "PORTAL_REFRESH";
+        private String refreshPath = "/portal";
         private boolean secure = false;
 
         public String getName() {
@@ -58,6 +63,30 @@ public class PortalProperties {
 
         public void setName(String name) {
             this.name = name;
+        }
+
+        public String getPath() {
+            return path;
+        }
+
+        public void setPath(String path) {
+            this.path = path;
+        }
+
+        public String getRefreshName() {
+            return refreshName;
+        }
+
+        public void setRefreshName(String refreshName) {
+            this.refreshName = refreshName;
+        }
+
+        public String getRefreshPath() {
+            return refreshPath;
+        }
+
+        public void setRefreshPath(String refreshPath) {
+            this.refreshPath = refreshPath;
         }
 
         public boolean isSecure() {

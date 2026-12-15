@@ -34,3 +34,23 @@ export function fetchMenus() {
 export function changePassword(payload) {
   return http.post('/password', payload)
 }
+
+/**
+ * 用户偏好（主题色 / 明暗 / 语言 / 表格密度）：
+ * GET /portal/preferences -> { theme, themeColor, locale, tableDensity }
+ * 失败时由调用方静默回退到 localStorage。
+ */
+export function fetchPreferences() {
+  return http
+    .get('/preferences', { skipAuthRedirect: true, skipErrorMessage: true })
+    .then((res) => unwrap(res) ?? {})
+}
+
+/** 保存用户偏好：PUT /portal/preferences，body { preferences: { key: value } } */
+export function savePreferences(preferences) {
+  return http.put(
+    '/preferences',
+    { preferences },
+    { skipAuthRedirect: true, skipErrorMessage: true },
+  )
+}

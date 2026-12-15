@@ -1,15 +1,17 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElNotification } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import enUs from 'element-plus/es/locale/lang/en'
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
   Calendar,
   CircleCheckFilled,
+  Download,
   EditPen,
   Upload,
 } from '@element-plus/icons-vue'
@@ -17,6 +19,16 @@ import { useSessionStore } from '../stores/session'
 import { MENU_LEVEL, useMenuStore } from '../stores/menu'
 import { fetchCalendar, saveCalendarEvent, syncCalendar } from '../api/calendar'
 import { formatDateTime } from '../utils/format'
+import { buildIcs } from '../utils/ics'
+import { saveBlob } from '../utils/download'
+import { STORAGE_KEYS } from '../constants/storageKeys'
+import { readJson, writeJson } from '../utils/storage'
+import {
+  DEFAULT_EVENT_CATEGORY,
+  EVENT_CATEGORIES,
+  categoryOf,
+} from '../constants/calendarEvents'
+import TableActions from '../components/TableActions.vue'
 import {
   DAY_TYPE,
   dayType,
@@ -29,7 +41,9 @@ import {
   monthCells,
   parseDateKey,
   startOfMonth,
+  startOfWeek,
   toDateKey,
+  weekCells,
 } from '../utils/calendar'
 
 defineOptions({ name: 'calendar' })
@@ -55,6 +69,30 @@ const loadFailed = ref(false)
 const loading = ref(false)
 const month = ref(startOfMonth(new Date()))
 const records = ref([])
+// 视图：month 月网格 / week 周视图 / list 日程列表。
+const viewMode = ref('month')
+const weekAnchor = ref(new Date())
+
+/* ---------------- 事件分类 / 提醒（本地保存） ---------------- */
+function loadEventMeta() {
+  const saved = readJson(STORAGE_KEYS.calendarEventMeta, {})
+  return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
+}
+
+const eventMeta = ref(loadEventMeta())
+watch(
+  eventMeta,
+  (value) => writeJson(STORAGE_KEYS.calendarEventMeta, value),
+  { deep: true },
+)
+
+function metaKey(dateKey, serverId = session.serverId) {
+  return `${serverId}|${dateKey}`
+}
+
+function metaOf(dateKey) {
+  return eventMeta.value[metaKey(dateKey)] || {}
+}
 
 const isZh = computed(() => String(locale.value).startsWith('zh'))
 
@@ -140,26 +178,96 @@ function lunarLabel(date) {
     : t('calendar.lunarDate', { month: info.month, day: info.day })
 }
 
+/** 单个日期的派生信息：月网格 / 周视图共用。 */
+function cellDetail(date, key) {
+  const info = holidayInfo(date)
+  const meta = metaOf(key)
+  return {
+    type: dayType(date),
+    holiday: info.holiday,
+    holidayName: holidayName(info),
+    adjustedWorkday: isWeekend(date) && info.workday && !info.holiday,
+    lunar: lunarLabel(date),
+    event: eventMap.value.get(key) || '',
+    category: categoryOf(meta.category),
+    hasReminder: Boolean(meta.remindAt),
+    synced: syncedMap.value.has(key),
+    today: isSameDay(date, today),
+  }
+}
+
 /** 月网格单元格 + 展示所需的派生信息。 */
 const dayCells = computed(() =>
-  monthCells(month.value).map((cell) => {
-    if (!cell.inMonth) return { ...cell, detail: null }
-    const info = holidayInfo(cell.date)
-    return {
-      ...cell,
-      detail: {
-        type: dayType(cell.date),
-        holiday: info.holiday,
-        holidayName: holidayName(info),
-        adjustedWorkday: isWeekend(cell.date) && info.workday && !info.holiday,
-        lunar: lunarLabel(cell.date),
-        event: eventMap.value.get(cell.key) || '',
-        synced: syncedMap.value.has(cell.key),
-        today: isSameDay(cell.date, today),
-      },
-    }
-  }),
+  monthCells(month.value).map((cell) => ({
+    ...cell,
+    detail: cell.inMonth ? cellDetail(cell.date, cell.key) : null,
+  })),
 )
+
+/* ---------------- 周视图 / 日程列表 ---------------- */
+const weekDayCells = computed(() =>
+  weekCells(weekAnchor.value).map((cell) => ({ ...cell, detail: cellDetail(cell.date, cell.key) })),
+)
+
+const weekTitle = computed(() => {
+  const start = startOfWeek(weekAnchor.value)
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6)
+  const formatter = new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' })
+  return t('calendar.weekRange', {
+    from: formatter.format(start),
+    to: formatter.format(end),
+    year: end.getFullYear(),
+  })
+})
+
+function weekdayName(date) {
+  return new Intl.DateTimeFormat(locale.value, { weekday: 'short' }).format(date)
+}
+
+const rangeTitle = computed(() => (viewMode.value === 'week' ? weekTitle.value : monthTitle.value))
+const prevRangeLabel = computed(() =>
+  viewMode.value === 'week' ? t('calendar.prevWeek') : t('calendar.prevMonth'),
+)
+const nextRangeLabel = computed(() =>
+  viewMode.value === 'week' ? t('calendar.nextWeek') : t('calendar.nextMonth'),
+)
+const currentRangeLabel = computed(() =>
+  viewMode.value === 'week' ? t('calendar.thisWeek') : t('calendar.thisMonth'),
+)
+
+/** 日程列表：当前月所有带备注的日期，按日期升序。 */
+const agendaItems = computed(() => {
+  const items = []
+  for (const [key, note] of eventMap.value) {
+    if (!key.startsWith(monthPrefix.value)) continue
+    const meta = metaOf(key)
+    items.push({
+      date: key,
+      note,
+      category: categoryOf(meta.category),
+      remindAt: meta.remindAt || '',
+    })
+  }
+  return items.sort((a, b) => a.date.localeCompare(b.date))
+})
+
+function agendaDateLabel(key) {
+  const date = parseDateKey(key)
+  if (!date) return key
+  return new Intl.DateTimeFormat(locale.value, {
+    month: 'short',
+    day: 'numeric',
+    weekday: 'short',
+  }).format(date)
+}
+
+/** 切换视图：周视图定位到当前关注日期（否则本月/今天）。 */
+function handleViewChange(mode) {
+  if (mode !== 'week') return
+  const focused = parseDateKey(focusKey.value)
+  const base = focused || (monthPrefix.value === toDateKey(new Date()).slice(0, 7) ? new Date() : month.value)
+  weekAnchor.value = base
+}
 
 /* ---------------- 年月 / 日期跳转 ---------------- */
 
@@ -179,6 +287,7 @@ function jumpToMonth(value) {
   if (toDateKey(target).slice(0, 7) === monthPrefix.value) return
   clearFocus()
   month.value = target
+  weekAnchor.value = target
 }
 
 function jumpToDate(value) {
@@ -188,6 +297,7 @@ function jumpToDate(value) {
     return
   }
   focusKey.value = toDateKey(date)
+  weekAnchor.value = date
   const target = startOfMonth(date)
   if (toDateKey(target).slice(0, 7) !== monthPrefix.value) month.value = target
 }
@@ -197,24 +307,57 @@ function shiftMonth(delta) {
   month.value = new Date(month.value.getFullYear(), month.value.getMonth() + delta, 1)
 }
 
-function goCurrentMonth() {
+/** 工具栏前后按钮：月视图翻月，周视图翻周（跨月时同步加载目标月份）。 */
+function shiftRange(delta) {
+  if (viewMode.value === 'week') {
+    clearFocus()
+    const next = new Date(
+      weekAnchor.value.getFullYear(),
+      weekAnchor.value.getMonth(),
+      weekAnchor.value.getDate() + delta * 7,
+    )
+    weekAnchor.value = next
+    const target = startOfMonth(next)
+    if (target.getTime() !== month.value.getTime()) month.value = target
+    return
+  }
+  shiftMonth(delta)
+}
+
+function goCurrentRange() {
   clearFocus()
-  month.value = startOfMonth(new Date())
+  const now = new Date()
+  month.value = startOfMonth(now)
+  weekAnchor.value = now
 }
 
 let loadToken = 0
 
+/** 周视图可能跨月：加载范围取当前月与当前周的并集，月统计仍只按月过滤。 */
+function loadRange() {
+  let from = startOfMonth(month.value)
+  let to = endOfMonth(month.value)
+  if (viewMode.value === 'week') {
+    const weekStart = startOfWeek(weekAnchor.value)
+    const weekEnd = new Date(
+      weekStart.getFullYear(),
+      weekStart.getMonth(),
+      weekStart.getDate() + 6,
+    )
+    if (weekStart < from) from = weekStart
+    if (weekEnd > to) to = weekEnd
+  }
+  return [toDateKey(from), toDateKey(to)]
+}
+
 async function loadMonth() {
   if (!session.serverId) return
   const token = (loadToken += 1)
+  const [from, to] = loadRange()
   loading.value = true
   loadFailed.value = false
   try {
-    const list = await fetchCalendar(
-      session.serverId,
-      toDateKey(startOfMonth(month.value)),
-      toDateKey(endOfMonth(month.value)),
-    )
+    const list = await fetchCalendar(session.serverId, from, to)
     // 快速切换月份时丢弃过期响应，避免旧月份数据覆盖新月份。
     if (token === loadToken) records.value = list
   } catch (error) {
@@ -229,15 +372,109 @@ async function loadMonth() {
   }
 }
 
-watch(month, loadMonth)
-onMounted(loadMonth)
+watch([month, viewMode, weekAnchor], loadMonth)
+
+/* ---------------- 提醒（页面内通知） ---------------- */
+const notifiedReminders = new Set()
+let reminderTimer = null
+
+function showReminder(dateKey, meta) {
+  const note = eventMap.value.get(dateKey) || ''
+  const category = categoryOf(meta?.category)
+  const title = t('calendar.reminderTitle')
+  const message = note ? `${agendaDateLabel(dateKey)} · ${note}` : agendaDateLabel(dateKey)
+  ElNotification({
+    title,
+    message,
+    type: category.notifyType,
+    duration: 10000,
+    position: 'bottom-right',
+  })
+  // 浏览器通知是可选增强：只有用户授权且勾选了才发送。
+  if (
+    meta?.browserNotify &&
+    typeof Notification !== 'undefined' &&
+    Notification.permission === 'granted'
+  ) {
+    try {
+      new Notification(title, { body: message })
+    } catch {
+      // 某些环境不支持构造 Notification，忽略即可。
+    }
+  }
+}
+
+/** 每 30 秒检查一次到点的提醒；同一条提醒只提示一次。 */
+function checkReminders() {
+  const now = Date.now()
+  for (const [key, meta] of Object.entries(eventMeta.value)) {
+    if (!meta?.remindAt) continue
+    const [serverId, dateKey] = key.split('|')
+    if (serverId !== session.serverId || !dateKey) continue
+    const due = Date.parse(meta.remindAt)
+    if (!Number.isFinite(due) || due > now) continue
+    // 超过 24 小时的旧提醒不再打扰。
+    if (now - due > 24 * 3600 * 1000) continue
+    const id = `${key}|${meta.remindAt}`
+    if (notifiedReminders.has(id)) continue
+    notifiedReminders.add(id)
+    showReminder(dateKey, meta)
+  }
+}
+
+async function ensureNotifyPermission() {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'default') return
+  try {
+    await Notification.requestPermission()
+  } catch {
+    // 用户拒绝或浏览器不支持时静默降级为页面内提示。
+  }
+}
+
+onMounted(() => {
+  loadMonth()
+  checkReminders()
+  reminderTimer = setInterval(checkReminders, 30000)
+})
+
+onBeforeUnmount(() => {
+  if (reminderTimer) clearInterval(reminderTimer)
+})
+
+/* ---------------- ICS 导出（纯前端） ---------------- */
+function handleExportIcs() {
+  if (!agendaItems.value.length) {
+    ElMessage.info(t('calendar.exportEmpty'))
+    return
+  }
+  const events = agendaItems.value.map((item) => ({
+    date: item.date,
+    summary: item.note,
+    category: t(item.category.labelKey),
+    remindAt: item.remindAt,
+  }))
+  const ics = buildIcs(events, {
+    calendarName: t('calendar.exportName', { month: monthPrefix.value }),
+  })
+  saveBlob(
+    new Blob([ics], { type: 'text/calendar;charset=utf-8' }),
+    `calendar-${monthPrefix.value}.ics`,
+  )
+  ElMessage.success(t('calendar.exportSuccess'))
+}
 
 /* ---------------- 日期事件 ---------------- */
 
 const eventVisible = ref(false)
 const eventSaving = ref(false)
 const eventError = ref('')
-const eventForm = reactive({ date: '', note: '' })
+const eventForm = reactive({
+  date: '',
+  note: '',
+  category: DEFAULT_EVENT_CATEGORY,
+  remindAt: '',
+  browserNotify: false,
+})
 
 const eventExisting = computed(() => eventMap.value.get(eventForm.date) || '')
 
@@ -268,8 +505,12 @@ function dayTypeTagType(type) {
 
 function openEventDialog(cell) {
   if (!cell?.inMonth || !canEditEvent.value) return
+  const meta = metaOf(cell.key)
   eventForm.date = cell.key
   eventForm.note = eventMap.value.get(cell.key) || ''
+  eventForm.category = meta.category || DEFAULT_EVENT_CATEGORY
+  eventForm.remindAt = meta.remindAt || ''
+  eventForm.browserNotify = Boolean(meta.browserNotify)
   eventError.value = ''
   eventVisible.value = true
 }
@@ -282,6 +523,28 @@ async function handleSaveEvent(note) {
   eventError.value = ''
   try {
     await saveCalendarEvent(session.serverId, { date: eventForm.date, note: value })
+
+    // 分类 / 提醒只保存在本机；清除事件时一并清除。
+    const key = metaKey(eventForm.date)
+    if (!value) {
+      if (eventMeta.value[key]) {
+        const next = { ...eventMeta.value }
+        delete next[key]
+        eventMeta.value = next
+      }
+    } else {
+      const remindAt = eventForm.remindAt || ''
+      if (remindAt && eventForm.browserNotify) await ensureNotifyPermission()
+      eventMeta.value = {
+        ...eventMeta.value,
+        [key]: {
+          category: eventForm.category,
+          remindAt,
+          browserNotify: Boolean(remindAt && eventForm.browserNotify),
+        },
+      }
+    }
+
     ElMessage.success(value ? t('calendar.eventSaved') : t('calendar.eventCleared'))
     eventVisible.value = false
     await loadMonth()
@@ -310,6 +573,18 @@ function openSyncDialog() {
   syncError.value = ''
   syncVisible.value = true
 }
+
+/** 工具栏操作：同步按钮沿用按钮级权限控制。 */
+const toolbarActions = computed(() => [
+  {
+    key: 'sync',
+    labelKey: 'calendar.syncButton',
+    type: 'primary',
+    icon: Upload,
+    handler: openSyncDialog,
+    hidden: !session.permissions.includes('calendar.sync'),
+  },
+])
 
 /** 预览：范围内的工作日 / 周末 / 节假日数量，以及要提交的节假日和农历数据。 */
 const preview = computed(() => {
@@ -439,16 +714,16 @@ async function handleSync() {
         <div class="calendar-toolbar">
           <div class="calendar-nav">
             <el-button-group>
-              <el-button :aria-label="t('calendar.prevMonth')" @click="shiftMonth(-1)">
+              <el-button :aria-label="prevRangeLabel" @click="shiftRange(-1)">
                 <el-icon><ArrowLeft /></el-icon>
               </el-button>
-              <el-button :aria-label="t('calendar.nextMonth')" @click="shiftMonth(1)">
+              <el-button :aria-label="nextRangeLabel" @click="shiftRange(1)">
                 <el-icon><ArrowRight /></el-icon>
               </el-button>
             </el-button-group>
-            <el-button @click="goCurrentMonth">
+            <el-button @click="goCurrentRange">
               <el-icon><Calendar /></el-icon>
-              <span>{{ t('calendar.thisMonth') }}</span>
+              <span>{{ currentRangeLabel }}</span>
             </el-button>
             <el-config-provider :locale="elementLocale">
               <div class="calendar-jump">
@@ -474,12 +749,19 @@ async function handleSync() {
                 />
               </div>
             </el-config-provider>
-            <h3 class="calendar-title">{{ monthTitle }}</h3>
+            <h3 class="calendar-title">{{ rangeTitle }}</h3>
           </div>
-          <el-button v-permission="'calendar.sync'" type="primary" @click="openSyncDialog">
-            <el-icon><Upload /></el-icon>
-            <span>{{ t('calendar.syncButton') }}</span>
-          </el-button>
+          <div class="calendar-toolbar__actions">
+            <el-radio-group v-model="viewMode" size="small" @change="handleViewChange">
+              <el-radio-button value="month">{{ t('calendar.viewMonth') }}</el-radio-button>
+              <el-radio-button value="week">{{ t('calendar.viewWeek') }}</el-radio-button>
+              <el-radio-button value="list">{{ t('calendar.viewList') }}</el-radio-button>
+            </el-radio-group>
+            <el-button plain :icon="Download" @click="handleExportIcs">
+              {{ t('calendar.exportIcs') }}
+            </el-button>
+            <TableActions :actions="toolbarActions" class="calendar-sync" />
+          </div>
         </div>
 
         <el-alert v-if="loadFailed" type="error" :closable="false" show-icon class="mb16">
@@ -491,7 +773,8 @@ async function handleSync() {
           </template>
         </el-alert>
 
-        <div v-loading="loading" class="calendar-card">
+        <!-- 月视图 -->
+        <div v-if="viewMode === 'month'" v-loading="loading" class="calendar-card">
           <div class="calendar-weekdays">
             <div v-for="weekday in weekdays" :key="weekday">{{ weekday }}</div>
           </div>
@@ -527,8 +810,14 @@ async function handleSync() {
                   :content="cell.detail.event"
                   placement="top"
                 >
-                  <div class="cell-event">
-                    <el-icon class="cell-event__icon"><EditPen /></el-icon>
+                  <div
+                    class="cell-event"
+                    :class="`cell-event--${cell.detail.eventCategory.value}`"
+                    :style="{ '--event-color': cell.detail.eventCategory.colorVar }"
+                  >
+                    <el-icon class="cell-event__icon">
+                      <component :is="cell.detail.hasReminder ? Bell : EditPen" />
+                    </el-icon>
                     <span class="cell-event__text">{{ cell.detail.event }}</span>
                   </div>
                 </el-tooltip>
@@ -556,6 +845,95 @@ async function handleSync() {
               <span v-else class="cell-outside">{{ cell.date.getDate() }}</span>
             </div>
           </div>
+        </div>
+
+        <!-- 周视图 -->
+        <div v-else-if="viewMode === 'week'" v-loading="loading" class="calendar-card">
+          <div class="week-grid">
+            <div
+              v-for="cell in weekDayCells"
+              :key="cell.key"
+              class="week-day"
+              :class="{
+                'is-weekend': cell.detail.type === DAY_TYPE.WEEKEND,
+                'is-holiday': cell.detail.holiday,
+                'is-today': cell.detail.today,
+                'is-focus': cell.key === focusKey,
+              }"
+              @dblclick="openEventDialog(cell)"
+            >
+              <div class="week-day__head">
+                <span class="week-day__weekday">{{ weekdayName(cell.date) }}</span>
+                <span class="week-day__date">{{ cell.date.getDate() }}</span>
+                <el-tooltip v-if="cell.detail.synced" :content="t('calendar.synced')" placement="top">
+                  <el-icon class="cell-synced"><CircleCheckFilled /></el-icon>
+                </el-tooltip>
+              </div>
+              <div v-if="cell.detail.lunar" class="cell-lunar">{{ cell.detail.lunar }}</div>
+              <div
+                v-if="cell.detail.event"
+                class="cell-event"
+                :class="`cell-event--${cell.detail.eventCategory.value}`"
+                :style="{ '--event-color': cell.detail.eventCategory.colorVar }"
+              >
+                <el-icon class="cell-event__icon">
+                  <component :is="cell.detail.hasReminder ? Bell : EditPen" />
+                </el-icon>
+                <span class="cell-event__text">{{ cell.detail.event }}</span>
+              </div>
+              <div class="cell-tags">
+                <el-tag
+                  v-if="cell.detail.holiday"
+                  type="danger"
+                  size="small"
+                  effect="light"
+                  class="cell-tag"
+                >
+                  {{ cell.detail.holidayName || t('calendar.holidays') }}
+                </el-tag>
+                <el-tag
+                  v-else-if="cell.detail.adjustedWorkday"
+                  type="warning"
+                  size="small"
+                  effect="plain"
+                  class="cell-tag"
+                >
+                  {{ t('calendar.adjustedWorkday') }}
+                </el-tag>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 日程列表 -->
+        <div v-else v-loading="loading" class="calendar-card agenda-card">
+          <el-empty
+            v-if="!agendaItems.length"
+            :description="t('calendar.agendaEmpty')"
+            :image-size="64"
+          />
+          <el-timeline v-else class="agenda-timeline">
+            <el-timeline-item
+              v-for="item in agendaItems"
+              :key="item.date"
+              :timestamp="agendaDateLabel(item.date)"
+              :type="item.category.tagType"
+              placement="top"
+            >
+              <div class="agenda-item">
+                <div class="agenda-item__head">
+                  <el-tag :type="item.category.tagType" size="small" effect="plain">
+                    {{ t(item.category.labelKey) }}
+                  </el-tag>
+                  <span v-if="item.remindAt" class="agenda-item__remind">
+                    <el-icon><Bell /></el-icon>
+                    {{ t('calendar.reminderAt', { time: formatDateTime(item.remindAt, locale) }) }}
+                  </span>
+                </div>
+                <div class="agenda-item__note">{{ item.note }}</div>
+              </div>
+            </el-timeline-item>
+          </el-timeline>
         </div>
         <div class="calendar-hint calendar-muted">
           {{ canEditEvent ? t('calendar.eventHint') : t('calendar.eventForbidden') }}
@@ -714,6 +1092,42 @@ async function handleSync() {
             :disabled="eventSaving"
           />
         </el-form-item>
+        <el-form-item :label="t('calendar.eventCategory')">
+          <el-select v-model="eventForm.category" :disabled="eventSaving" class="full-width">
+            <el-option
+              v-for="category in EVENT_CATEGORIES"
+              :key="category.value"
+              :value="category.value"
+              :label="t(category.labelKey)"
+            >
+              <span class="category-option" :style="{ '--event-color': category.colorVar }">
+                <span class="category-dot" />
+                {{ t(category.labelKey) }}
+              </span>
+            </el-option>
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('calendar.eventReminder')">
+          <el-config-provider :locale="elementLocale">
+            <el-date-picker
+              v-model="eventForm.remindAt"
+              type="datetime"
+              value-format="YYYY-MM-DDTHH:mm:ss"
+              :clearable="true"
+              :placeholder="t('calendar.reminderPlaceholder')"
+              :disabled="eventSaving"
+              class="full-width"
+            />
+          </el-config-provider>
+          <el-checkbox
+            v-if="eventForm.remindAt"
+            v-model="eventForm.browserNotify"
+            :disabled="eventSaving"
+            class="reminder-browser"
+          >
+            {{ t('calendar.browserNotify') }}
+          </el-checkbox>
+        </el-form-item>
       </el-form>
 
       <el-alert v-if="eventError" type="error" :closable="false" show-icon :title="eventError" />
@@ -759,6 +1173,25 @@ async function handleSync() {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.calendar-sync {
+  flex-shrink: 0;
+}
+
+.calendar-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.calendar-toolbar__actions :deep(.el-button) {
+  margin-left: 0;
+}
+
+.full-width {
+  width: 100%;
 }
 
 .calendar-title {
@@ -903,11 +1336,28 @@ async function handleSync() {
   gap: 2px;
   min-width: 0;
   padding: 2px 4px;
+  border-left: 3px solid var(--event-color, var(--app-primary));
   border-radius: var(--app-radius-sm);
-  background: var(--app-primary-soft);
-  color: var(--app-primary);
+  background: color-mix(in srgb, var(--event-color, var(--app-primary)) 12%, transparent);
+  color: var(--event-color, var(--app-primary));
   font-size: var(--app-font-xs);
   line-height: 1.4;
+}
+
+.cell-event--MEETING {
+  --event-color: var(--app-primary);
+}
+
+.cell-event--TASK {
+  --event-color: var(--app-success);
+}
+
+.cell-event--REMINDER {
+  --event-color: var(--app-warning);
+}
+
+.cell-event--OTHER {
+  --event-color: var(--app-info);
 }
 
 .cell-event__icon {
@@ -1029,6 +1479,113 @@ async function handleSync() {
 
 .sync-result {
   margin-top: 12px;
+}
+
+/* ---- 周视图 ---- */
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--app-border-light);
+}
+
+.week-day {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 160px;
+  padding: 8px;
+  background: var(--app-card-bg);
+}
+
+.week-day.is-weekend {
+  background: var(--app-hover-bg);
+}
+
+.week-day.is-holiday {
+  background: color-mix(in srgb, var(--app-danger) 7%, var(--app-card-bg));
+}
+
+.week-day.is-today {
+  box-shadow: inset 0 0 0 2px var(--app-primary);
+}
+
+.week-day.is-focus {
+  box-shadow: inset 0 0 0 2px var(--app-warning);
+}
+
+.week-day__head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.week-day__weekday {
+  color: var(--app-text-muted);
+  font-size: var(--app-font-xs);
+}
+
+.week-day__date {
+  color: var(--app-text);
+  font-size: var(--app-font-lg);
+  font-weight: 600;
+}
+
+/* ---- 日程列表 ---- */
+.agenda-card {
+  padding: 16px;
+}
+
+.agenda-timeline {
+  margin: 0;
+  padding-left: 4px;
+}
+
+.agenda-item__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agenda-item__remind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--app-text-muted);
+  font-size: var(--app-font-xs);
+}
+
+.agenda-item__note {
+  margin-top: 4px;
+  color: var(--app-text);
+}
+
+/* ---- 事件分类 ---- */
+.category-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.category-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--app-radius-pill);
+  background: var(--event-color, var(--app-primary));
+}
+
+.reminder-browser {
+  margin-top: 8px;
+}
+
+@media (max-width: 768px) {
+  .week-grid {
+    grid-template-columns: repeat(7, minmax(110px, 1fr));
+    overflow-x: auto;
+  }
 }
 
 @media (max-width: 768px) {

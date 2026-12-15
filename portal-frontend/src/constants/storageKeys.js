@@ -9,4 +9,10 @@ export const STORAGE_KEYS = {
   themeColor: 'ibmiportal-theme-color',
   visitedViews: 'ibmiportal-visited-views',
   orderColumns: 'ibmiportal-orders-columns',
+  helpContent: 'ibmiportal-help-content',
+  tableDensity: 'ibmiportal-table-density',
+  tableColumnWidths: 'ibmiportal-table-column-widths',
+  savedFilters: 'ibmiportal-saved-filters',
+  calendarEventMeta: 'ibmiportal-calendar-event-meta',
+  formDraftPrefix: 'ibmiportal-form-draft',
 }

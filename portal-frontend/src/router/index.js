@@ -70,6 +70,33 @@ const routes = [
         meta: { titleKey: 'menu.access', cached: true, icon: 'Lock' },
       },
       {
+        path: 'monitor',
+        name: 'monitor',
+        component: () => import('../views/MonitorView.vue'),
+        meta: { titleKey: 'menu.monitor', cached: true, icon: 'Monitor' },
+      },
+    ],
+  },
+  // 公共页面：无需登录，统一使用 PublicLayout。
+  // 已登录用户访问时也正常显示，不强制跳回应用布局。
+  {
+    path: '/',
+    component: () => import('../layouts/PublicLayout.vue'),
+    meta: { public: true },
+    children: [
+      {
+        path: 'help',
+        name: 'help',
+        component: () => import('../views/HelpView.vue'),
+        meta: { titleKey: 'menu.help', icon: 'QuestionFilled' },
+      },
+      {
+        path: 'about',
+        name: 'about',
+        component: () => import('../views/AboutView.vue'),
+        meta: { titleKey: 'menu.about', icon: 'InfoFilled' },
+      },
+      {
         path: '403',
         name: 'forbidden',
         component: () => import('../views/ForbiddenView.vue'),
@@ -82,20 +109,13 @@ const routes = [
         meta: { titleKey: 'menu.serverError', hideTags: true, icon: 'CircleCloseFilled' },
       },
       {
+        // 未匹配路径的公共 404：匿名和已登录用户都落在 PublicLayout 内。
         path: ':pathMatch(.*)*',
-        name: 'not-found',
+        name: 'not-found-public',
         component: () => import('../views/NotFoundView.vue'),
         meta: { titleKey: 'menu.notFound', hideTags: true, icon: 'QuestionFilled' },
       },
     ],
-  },
-  // 未登录时直接显示 404；已登录时转到门户布局内的 404（带面包屑和标签栏）
-  {
-    path: '/:pathMatch(.*)*',
-    name: 'not-found-public',
-    component: () => import('../views/NotFoundView.vue'),
-    meta: { titleKey: 'menu.notFound', hideTags: true, icon: 'QuestionFilled' },
-    beforeEnter: () => (useSessionStore().isAuthenticated ? { path: '/not-found' } : true),
   },
 ]
 
@@ -106,7 +126,8 @@ const router = createRouter({
 
 /**
  * 登录守卫：
- * - 首次进入任意页面先探测 Cookie 会话（刷新后也能恢复）。
+ * - 需要登录的页面或登录页首次进入时先探测 Cookie 会话（刷新后也能恢复）；
+ *   公共页（帮助 / 关于 / 403 / 500 / 公共 404）不探测，未登录或后端不可用时也能直接打开。
  * - 需要登录的页面未登录时跳 /login，并带上 redirect。
  * - 已登录用户访问 /login 时回首页。
  * - 菜单权限：路由声明 menuPath 时，只有该菜单为 level=2（可用）才放行，
@@ -114,7 +135,9 @@ const router = createRouter({
  */
 router.beforeEach(async (to) => {
   const session = useSessionStore()
-  if (!session.ready) await session.bootstrap()
+  if ((to.meta.requiresAuth || to.name === 'login') && !session.ready) {
+    await session.bootstrap()
+  }
 
   if (to.meta.requiresAuth && !session.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }

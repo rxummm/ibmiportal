@@ -7,6 +7,8 @@
     "reload": "重新加载",
     "cancel": "取消",
     "confirm": "确定",
+    "delete": "删除",
+    "deleteTitle": "删除确认",
     "back": "返回",
     "empty": "暂无数据",
     "none": "无",
@@ -17,7 +19,8 @@
     "pageNotFoundSubtitle": "您访问的页面不存在。",
     "backToHome": "返回首页",
     "noPermission": "无权限访问该页面",
-    "loginAgain": "重新登录"
+    "loginAgain": "重新登录",
+    "close": "关闭"
   },
   "header": {
     "home": "首页",
@@ -38,10 +41,24 @@
     "currentServer": "当前服务器",
     "loginServer": "登录服务器",
     "user": "当前用户",
+    "profile": "个人资料",
     "password": "修改密码",
     "logout": "退出",
     "logoutTitle": "退出登录",
-    "logoutConfirm": "退出后需要重新登录，确定退出吗？"
+    "logoutConfirm": "退出后需要重新登录，确定退出吗？",
+    "sessionRemaining": "会话剩余 {time}",
+    "sessionExpired": "会话已过期，请重新登录"
+  },
+  "commandPalette": {
+    "open": "打开命令面板",
+    "title": "命令面板",
+    "placeholder": "搜索菜单、页面或服务器…",
+    "groupMenu": "菜单",
+    "groupPage": "页面",
+    "groupServer": "服务器",
+    "currentServer": "当前",
+    "empty": "没有匹配的结果",
+    "hint": "↑↓ 选择，回车打开，Esc 关闭"
   },
   "menu": {
     "login": "登录",
@@ -53,6 +70,9 @@
     "calendar": "日历管理",
     "password": "修改密码",
     "access": "申请菜单权限",
+    "monitor": "系统监控",
+    "help": "帮助",
+    "about": "关于",
     "forbidden": "无权限",
     "notFound": "页面不存在",
     "serverError": "服务器错误",
@@ -136,7 +156,23 @@
     "loadMore": "加载更多",
     "quickFilterPlaceholder": "在当前结果中筛选…",
     "quickFilter": "快速筛选",
-    "quickFilterCount": "显示 {shown} / {total} 条"
+    "quickFilterCount": "显示 {shown} / {total} 条",
+    "density": "行密度",
+    "densityCompact": "紧凑",
+    "densityDefault": "默认",
+    "densityComfortable": "宽松"
+  },
+  "savedFilters": {
+    "title": "保存的筛选",
+    "placeholder": "选择已保存的筛选",
+    "save": "保存当前筛选",
+    "name": "视图名称",
+    "namePlaceholder": "输入名称",
+    "saved": "筛选已保存",
+    "deleted": "筛选已删除",
+    "delete": "删除筛选",
+    "deleteTitle": "删除筛选",
+    "deleteConfirm": "确定删除筛选“{name}”吗？"
   },
   "orders": {
     "unavailable": "订单功能不可用",
@@ -186,7 +222,39 @@
     "exportSuccess": "Excel 已导出",
     "importExcel": "导入 Excel",
     "importInvalidFile": "仅支持 .xlsx 文件",
-    "importResult": "导入完成：成功 {imported} 条，失败 {failed} 条"
+    "importResult": "导入完成：成功 {imported} 条，失败 {failed} 条",
+    "emptyFiltered": "当前筛选没有匹配的订单，试试清空筛选条件。",
+    "emptyNoData": "暂无订单数据，可刷新后再试。",
+    "clearFilters": "清空筛选",
+    "readOnlyHint": "您可以查看订单，但没有编辑或删除权限。如需写入，请申请权限。",
+    "requestAccess": "申请权限",
+    "downloadTemplate": "下载导入模板",
+    "templateDownloaded": "导入模板已下载",
+    "importErrorRow": "行号",
+    "importErrorReason": "失败原因",
+    "importErrorsExported": "已导出 {count} 条失败行",
+    "history": "编辑历史",
+    "historyEmpty": "暂无编辑记录",
+    "historyUnavailable": "当前服务器未提供编辑历史接口",
+    "historyFailed": "加载编辑历史失败",
+    "historyOperator": "操作人：{name}",
+    "historyChanged": "订单已修改",
+    "attachments": "附件",
+    "uploadAttachment": "上传附件",
+    "attachmentName": "文件名",
+    "attachmentSize": "大小",
+    "attachmentUploadedAt": "上传时间",
+    "attachmentEmpty": "暂无附件",
+    "attachmentUploadSuccess": "附件已上传",
+    "attachmentDeleteTitle": "删除附件",
+    "attachmentDeleteConfirm": "确定删除附件“{name}”吗？",
+    "attachmentDeleteSuccess": "附件已删除",
+    "attachmentUnavailable": "当前服务器未提供附件接口",
+    "attachmentFailed": "加载附件失败",
+    "downloadAttachment": "下载附件",
+    "previewAttachment": "预览附件",
+    "openInNewWindow": "在新窗口打开",
+    "deleteAttachment": "删除附件"
   },
   "customers": {
     "unavailable": "客户功能不可用",
@@ -249,7 +317,32 @@
     "notSyncedMonth": "本月尚未同步到 IBM i",
     "lastSyncedAt": "最近同步：{time}",
     "loadFailed": "加载日历失败",
-    "retry": "重试"
+    "retry": "重试",
+    "viewMonth": "月",
+    "viewWeek": "周",
+    "viewList": "日程",
+    "prevWeek": "上一周",
+    "nextWeek": "下一周",
+    "thisWeek": "本周",
+    "weekRange": "{from} – {to}，{year}",
+    "exportIcs": "导出 ICS",
+    "exportName": "日历 {month}",
+    "exportSuccess": "ICS 已导出",
+    "exportEmpty": "本月没有可导出的日程",
+    "agendaEmpty": "本月暂无日程",
+    "category": "分类",
+    "eventCategory": "事件分类",
+    "categoryValue": {
+      "meeting": "会议",
+      "task": "任务",
+      "reminder": "提醒",
+      "other": "其他"
+    },
+    "eventReminder": "提醒时间",
+    "reminderPlaceholder": "选择提醒时间（可选）",
+    "browserNotify": "同时发送浏览器通知",
+    "reminderAt": "提醒：{time}",
+    "reminderTitle": "日历提醒"
   },
   "password": {
     "currentPassword": "当前密码",
@@ -314,7 +407,17 @@
     "requestsEmpty": "暂无申请记录",
     "catalogLoadFailed": "加载可申请菜单失败",
     "grantedLoadFailed": "加载已获得菜单失败",
-    "requestsLoadFailed": "加载我的申请失败"
+    "requestsLoadFailed": "加载我的申请失败",
+    "catalogEmptyHint": "当前没有可申请的菜单。权限可能已全部授予，或需要管理员配置 ACL。",
+    "grantedEmptyHint": "暂无已获得的菜单权限，可在上方“可申请菜单”中提交申请。",
+    "requestsEmptyHint": "暂无申请记录，遇到无权限的菜单时可在这里提交申请。",
+    "progress": "进度",
+    "stepSubmitted": "已提交",
+    "stepReview": "审批中",
+    "stepPending": "待生效",
+    "stepApproved": "已生效",
+    "stepRejected": "已拒绝",
+    "stepCancelled": "已撤回"
   },
   "tags": {
     "refresh": "刷新",
@@ -336,10 +439,101 @@
     "unread": "未读",
     "read": "已读"
   },
+  "dashboard": {
+    "title": "数据概览",
+    "orders": "订单数",
+    "customers": "客户数",
+    "syncedDays": "已同步日历天数",
+    "orderStatus": "订单状态分布",
+    "orderStatusEmpty": "暂无订单数据",
+    "sampleHint": "最近 {size} 条订单"
+  },
+  "monitor": {
+    "refresh": "刷新",
+    "system": {
+      "title": "系统信息",
+      "serverId": "服务器",
+      "databaseProduct": "数据库产品",
+      "databaseVersion": "数据库版本",
+      "driver": "驱动",
+      "driverVersion": "驱动版本",
+      "unavailable": "系统信息接口不可用",
+      "unavailableHint": "当前门户后端未提供 /servers/<id>/ibmi/system 接口，或您没有访问权限。"
+    },
+    "resources": {
+      "title": "库 / 表",
+      "libraries": "库数量",
+      "library": "选择库",
+      "tables": "表数量",
+      "loadFailed": "加载库列表失败",
+      "tablesFailed": "加载表列表失败"
+    },
+    "totals": {
+      "title": "业务总量",
+      "orders": "订单总数",
+      "customers": "客户总数",
+      "loadFailed": "加载业务总数失败"
+    },
+    "calendar": {
+      "title": "最近日历同步",
+      "syncedDays": "本月已同步天数",
+      "lastSyncedAt": "最近同步时间",
+      "never": "尚未同步",
+      "workdays": "工作日",
+      "weekends": "周末",
+      "holidays": "节假日",
+      "loadFailed": "加载日历统计失败"
+    }
+  },
+  "profile": {
+    "title": "个人资料",
+    "username": "用户名",
+    "server": "服务器",
+    "expiresAt": "会话过期时间",
+    "scope": "权限范围",
+    "permissions": "按钮权限",
+    "noPermissions": "无按钮级权限",
+    "myMenus": "我的菜单",
+    "noMenus": "暂无菜单",
+    "close": "关闭"
+  },
+  "help": {
+    "editorTitle": "帮助内容编辑",
+    "intro": "在这里记录您的使用备注，内容保存在本机浏览器中。",
+    "storageHint": "内容保存在浏览器 localStorage，不会上传到服务器。",
+    "editorPlaceholder": "输入帮助内容…",
+    "save": "保存",
+    "saved": "帮助内容已保存到本地",
+    "reset": "恢复默认",
+    "resetDone": "已清除本地帮助内容"
+  },
+  "about": {
+    "description": "IBM i 用户门户前端，基于 Vue 3 与 Element Plus 构建。",
+    "version": "版本",
+    "mode": "构建模式",
+    "locale": "界面语言",
+    "server": "当前服务器",
+    "user": "当前用户",
+    "techStack": "技术栈",
+    "note": "本页面展示的信息仅用于本机排查问题，不会发送到服务器。"
+  },
   "forbidden": {
     "subtitle": "您没有权限访问该页面。"
   },
   "serverError": {
     "subtitle": "服务器内部错误，请稍后重试。"
+  },
+  "errorBoundary": {
+    "title": "页面出现异常",
+    "message": "抱歉，页面渲染时发生了错误。请重新加载，或稍后重试。",
+    "reload": "重新加载",
+    "retry": "重试",
+    "details": "技术详情"
+  },
+  "iconPicker": {
+    "placeholder": "选择图标",
+    "searchPlaceholder": "搜索图标",
+    "empty": "暂无匹配图标",
+    "clear": "清除图标"
   }
 }

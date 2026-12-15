@@ -8,8 +8,12 @@ ibmi:
 
 portal:
   cookie:
-    # Session cookie that holds the user JWT. Override with PORTAL_COOKIE_NAME.
+    # Session cookie that holds the user access JWT. Override with PORTAL_COOKIE_NAME.
     name: PORTAL_TOKEN
+    path: /
+    # Refresh token cookie, scoped to /portal so it is never proxied to the API.
+    refresh-name: PORTAL_REFRESH
+    refresh-path: /portal
     # MUST be true in production (HTTPS). false is only for local HTTP development.
     # Override with PORTAL_COOKIE_SECURE.
     secure: false

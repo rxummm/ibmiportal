@@ -17,6 +17,12 @@ public class LoginResponse {
     @JsonAlias("expires_in")
     private long expiresIn;
 
+    @JsonAlias("refresh_token")
+    private String refreshToken;
+
+    @JsonAlias("refresh_expires_in")
+    private long refreshExpiresIn;
+
     private String username;
 
     @JsonAlias("server_id")
@@ -38,6 +44,22 @@ public class LoginResponse {
 
     public void setExpiresIn(long expiresIn) {
         this.expiresIn = expiresIn;
+    }
+
+    public String getRefreshToken() {
+        return refreshToken;
+    }
+
+    public void setRefreshToken(String refreshToken) {
+        this.refreshToken = refreshToken;
+    }
+
+    public long getRefreshExpiresIn() {
+        return refreshExpiresIn;
+    }
+
+    public void setRefreshExpiresIn(long refreshExpiresIn) {
+        this.refreshExpiresIn = refreshExpiresIn;
     }
 
     public String getUsername() {

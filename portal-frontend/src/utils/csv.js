@@ -1,0 +1,39 @@
+/**
+ * 导入失败行的 CSV 生成：errors 形如 [{ row, reason, values }]。
+ * 表头文案由调用方传入（走 i18n），列取所有失败行 values 的并集并保持首次出现顺序。
+ */
+
+function escapeCell(value) {
+  const text = value === null || value === undefined ? '' : String(value)
+  if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`
+  return text
+}
+
+/**
+ * @param {Array<{row?: number|string, reason?: string, values?: Object}>} errors
+ * @param {{ rowLabel?: string, reasonLabel?: string, headerLabels?: Object }} options
+ * @returns {string} CSV 文本（不含 BOM，调用方可自行添加）
+ */
+export function buildImportErrorCsv(errors, options = {}) {
+  const list = Array.isArray(errors) ? errors.filter(Boolean) : []
+  if (!list.length) return ''
+
+  const { rowLabel = 'row', reasonLabel = 'reason', headerLabels = {} } = options
+  const columns = []
+  for (const item of list) {
+    for (const key of Object.keys(item?.values || {})) {
+      if (!columns.includes(key)) columns.push(key)
+    }
+  }
+
+  const header = [rowLabel, reasonLabel, ...columns.map((key) => headerLabels[key] || key)]
+  const lines = [header]
+  for (const item of list) {
+    lines.push([
+      item?.row ?? '',
+      item?.reason ?? '',
+      ...columns.map((key) => item?.values?.[key] ?? ''),
+    ])
+  }
+  return lines.map((line) => line.map(escapeCell).join(',')).join('\r\n')
+}

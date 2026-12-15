@@ -6,6 +6,7 @@ defineOptions({ name: 'password' })
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { changePassword } from '../api/portal'
+import { formDraftKey, useFormDraft } from '../composables/useFormDraft'
 
 const { t } = useI18n()
 const formRef = ref()
@@ -16,6 +17,14 @@ const form = reactive({
   newPassword: '',
   confirmPassword: '',
 })
+
+// 只持久化新密码 / 确认密码：当前密码（以及任何已提交的值）不写入 localStorage。
+const { restore: restorePasswordDraft, clear: clearPasswordDraft } = useFormDraft(
+  formDraftKey('password'),
+  form,
+  { pick: ['newPassword', 'confirmPassword'] },
+)
+restorePasswordDraft()
 
 const rules = computed(() => ({
   newPassword: [
@@ -38,7 +47,7 @@ const rules = computed(() => ({
 }))
 
 async function handleSubmit() {
-  if (!formRef.value) return
+  if (submitting.value || !formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
 
@@ -47,6 +56,7 @@ async function handleSubmit() {
     await changePassword({ ...form })
     ElMessage.success(t('password.success'))
     formRef.value.resetFields()
+    clearPasswordDraft()
   } catch {
     // 错误提示由 Axios 拦截器统一展示
   } finally {
@@ -100,7 +110,7 @@ async function handleSubmit() {
           />
         </el-form-item>
 
-        <el-button type="primary" native-type="submit" :loading="submitting">
+        <el-button type="primary" native-type="submit" :loading="submitting" :disabled="submitting">
           {{ t('password.submit') }}
         </el-button>
       </el-form>

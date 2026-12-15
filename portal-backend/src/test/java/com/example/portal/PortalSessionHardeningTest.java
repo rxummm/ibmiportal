@@ -1,5 +1,6 @@
 package com.example.portal;
 
+import com.example.portal.service.TokenRevocationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -13,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -30,6 +32,9 @@ class PortalSessionHardeningTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private TokenRevocationService tokenRevocationService;
 
     @Test
     void foreignOriginIsRejectedWith403() throws Exception {
@@ -99,18 +104,23 @@ class PortalSessionHardeningTest {
     }
 
     @Test
-    void oldCookieIsUnauthorizedAfterLogout() throws Exception {
+    void oldCookiesAreUnauthorizedAfterLogout() throws Exception {
         String token = jwt("jti-" + System.nanoTime(), Instant.now().getEpochSecond() + 1800);
+        String refresh = jwt("jti-refresh-" + System.nanoTime(), Instant.now().getEpochSecond() + 604800);
 
         mockMvc.perform(post("/portal/session/logout")
                         .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
-                        .cookie(new Cookie(COOKIE, token)))
+                        .cookie(new Cookie(COOKIE, token), new Cookie("PORTAL_REFRESH", refresh)))
                 .andExpect(status().isNoContent())
                 .andExpect(cookie().value(COOKIE, ""))
-                .andExpect(cookie().maxAge(COOKIE, 0));
+                .andExpect(cookie().maxAge(COOKIE, 0))
+                .andExpect(cookie().value("PORTAL_REFRESH", ""))
+                .andExpect(cookie().maxAge("PORTAL_REFRESH", 0));
 
-        // The JWT itself is still unexpired, but the jti is revoked: 401 without
-        // ever calling the upstream API.
+        // The JWTs are still unexpired, but both jtis are revoked locally.
+        assertThat(tokenRevocationService.isRevoked(token)).isTrue();
+        assertThat(tokenRevocationService.isRevoked(refresh)).isTrue();
+
         mockMvc.perform(get("/portal/session/me").cookie(new Cookie(COOKIE, token)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));

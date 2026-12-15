@@ -1,12 +1,20 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Calendar, Tickets, User } from '@element-plus/icons-vue'
 import { useSessionStore } from '../stores/session'
 import { MENU_LEVEL, menuLevel, useMenuStore } from '../stores/menu'
+import { fetchCustomers, fetchOrders } from '../api/data'
+import { fetchCalendar } from '../api/calendar'
+import { dictMap } from '../constants/dict'
+import { endOfMonth, startOfMonth, toDateKey } from '../utils/calendar'
+import { chartPalette, chartTextColor, cssVar } from '../utils/chart'
 import { formatDateTime, splitScope } from '../utils/format'
 import MenuIcon from '../components/MenuIcon.vue'
+import RxSkeleton from '../components/RxSkeleton.vue'
+import EChart from '../components/EChart.vue'
 
 const { t, te, locale } = useI18n()
 const router = useRouter()
@@ -34,6 +42,100 @@ function openModule(item) {
   }
   if (item.path) router.push(item.path)
 }
+
+/* ---------------- 工作台统计与订单状态图 ---------------- */
+
+const STATUS_MAP = dictMap('ORDER_STATUS')
+
+const dashboard = reactive({ orders: null, customers: null, syncedDays: null })
+const dashboardLoading = ref(true)
+const orderSample = ref([])
+
+function statusLabel(status) {
+  const entry = STATUS_MAP[status]
+  return entry && te(entry.labelKey) ? t(entry.labelKey) : status
+}
+
+/** 把最近 100 条订单按状态聚合，供饼图展示。 */
+const statusDistribution = computed(() => {
+  const counts = new Map()
+  for (const record of orderSample.value) {
+    const status = String(record?.status || '').toUpperCase()
+    if (!status) continue
+    counts.set(status, (counts.get(status) || 0) + 1)
+  }
+  return [...counts.entries()].map(([status, count]) => ({
+    name: statusLabel(status),
+    value: count,
+  }))
+})
+
+const orderStatusOption = computed(() => {
+  const palette = chartPalette()
+  const textColor = chartTextColor()
+  return {
+    tooltip: { trigger: 'item' },
+    legend: { bottom: 0, textStyle: { color: textColor } },
+    series: [
+      {
+        type: 'pie',
+        radius: ['42%', '68%'],
+        center: ['50%', '44%'],
+        avoidLabelOverlap: true,
+        itemStyle: {
+          borderRadius: 6,
+          borderWidth: 2,
+          borderColor: cssVar('--app-card-bg'),
+        },
+        label: { color: textColor },
+        data: statusDistribution.value.map((item, index) => ({
+          ...item,
+          itemStyle: { color: palette[index % palette.length] },
+        })),
+      },
+    ],
+  }
+})
+
+async function loadDashboard() {
+  const serverId = session.serverId
+  if (!serverId) {
+    dashboardLoading.value = false
+    return
+  }
+  dashboardLoading.value = true
+  const today = new Date()
+  const from = toDateKey(startOfMonth(today))
+  const to = toDateKey(endOfMonth(today))
+  // 菜单不可用的模块不请求，避免首页弹出 403 错误提示。
+  const [orders, customers, calendar] = await Promise.allSettled([
+    menu.hasPath('/orders') ? fetchOrders(serverId, 0, 1) : null,
+    menu.hasPath('/customers') ? fetchCustomers(serverId, 0, 1) : null,
+    menu.hasPath('/calendar') ? fetchCalendar(serverId, from, to) : null,
+  ])
+  dashboard.orders = orders.status === 'fulfilled' ? orders.value?.total ?? null : null
+  dashboard.customers =
+    customers.status === 'fulfilled' ? customers.value?.total ?? null : null
+  dashboard.syncedDays =
+    calendar.status === 'fulfilled' && Array.isArray(calendar.value)
+      ? calendar.value.filter((record) => record?.syncedAt).length
+      : null
+
+  if (!menu.hasPath('/orders')) {
+    orderSample.value = []
+    dashboardLoading.value = false
+    return
+  }
+  try {
+    const sample = await fetchOrders(serverId, 0, 100)
+    orderSample.value = sample.records
+  } catch {
+    orderSample.value = []
+  }
+  dashboardLoading.value = false
+}
+
+onMounted(loadDashboard)
 </script>
 
 <template>
@@ -67,50 +169,107 @@ function openModule(item) {
       </el-descriptions>
     </el-card>
 
+    <h3 class="section-title">{{ t('dashboard.title') }}</h3>
+
+    <RxSkeleton :loading="dashboardLoading" :rows="2">
+      <el-row :gutter="12" class="mb16">
+        <el-col :xs="24" :sm="8">
+          <el-card shadow="never" class="stat-card">
+            <div class="stat-card__inner">
+              <el-icon :size="26" class="stat-card__icon"><Tickets /></el-icon>
+              <div class="stat-card__text">
+                <div class="stat-card__label">{{ t('dashboard.orders') }}</div>
+                <div class="stat-card__value">{{ dashboard.orders ?? '-' }}</div>
+              </div>
+            </div>
+          </el-card>
+        </el-col>
+        <el-col :xs="24" :sm="8">
+          <el-card shadow="never" class="stat-card">
+            <div class="stat-card__inner">
+              <el-icon :size="26" class="stat-card__icon"><User /></el-icon>
+              <div class="stat-card__text">
+                <div class="stat-card__label">{{ t('dashboard.customers') }}</div>
+                <div class="stat-card__value">{{ dashboard.customers ?? '-' }}</div>
+              </div>
+            </div>
+          </el-card>
+        </el-col>
+        <el-col :xs="24" :sm="8">
+          <el-card shadow="never" class="stat-card">
+            <div class="stat-card__inner">
+              <el-icon :size="26" class="stat-card__icon"><Calendar /></el-icon>
+              <div class="stat-card__text">
+                <div class="stat-card__label">{{ t('dashboard.syncedDays') }}</div>
+                <div class="stat-card__value">{{ dashboard.syncedDays ?? '-' }}</div>
+              </div>
+            </div>
+          </el-card>
+        </el-col>
+      </el-row>
+
+      <el-card shadow="never" class="mb16">
+        <template #header>
+          <div class="card-header">
+            <span>{{ t('dashboard.orderStatus') }}</span>
+            <span class="text-muted">{{ t('dashboard.sampleHint', { size: orderSample.length }) }}</span>
+          </div>
+        </template>
+        <EChart
+          v-if="statusDistribution.length"
+          :option="orderStatusOption"
+          :aria-label="t('dashboard.orderStatus')"
+        />
+        <el-empty v-else :description="t('dashboard.orderStatusEmpty')" :image-size="64" />
+      </el-card>
+    </RxSkeleton>
+
     <h3 class="section-title">{{ t('portal.availableModules') }}</h3>
 
-    <el-row v-if="modules.length" :gutter="12">
-      <el-col
-        v-for="item in modules"
-        :key="item.menuKey"
-        :xs="24"
-        :sm="12"
-        :md="8"
-        :lg="6"
-      >
-        <el-card
-          shadow="hover"
-          class="module-card"
-          :class="{ 'module-card--locked': isLocked(item) }"
-          role="button"
-          tabindex="0"
-          :aria-label="menuTitle(item)"
-          @click="openModule(item)"
-          @keydown.enter="openModule(item)"
-          @keydown.space.prevent="openModule(item)"
+    <RxSkeleton :loading="menu.loading" :rows="5">
+      <el-row v-if="modules.length" :gutter="12">
+        <el-col
+          v-for="item in modules"
+          :key="item.menuKey"
+          :xs="24"
+          :sm="12"
+          :md="8"
+          :lg="6"
         >
-          <div class="module-inner">
-            <el-icon :size="22" class="module-icon"><MenuIcon :name="item.icon" /></el-icon>
-            <div class="module-text">
-              <div class="module-title">
-                <span class="module-title-text">{{ menuTitle(item) }}</span>
-                <el-tag
-                  v-if="isLocked(item)"
-                  class="module-locked-tag"
-                  size="small"
-                  type="info"
-                  effect="plain"
-                >
-                  {{ t('menu.needAuth') }}
-                </el-tag>
+          <el-card
+            shadow="hover"
+            class="module-card"
+            :class="{ 'module-card--locked': isLocked(item) }"
+            role="button"
+            tabindex="0"
+            :aria-label="menuTitle(item)"
+            @click="openModule(item)"
+            @keydown.enter="openModule(item)"
+            @keydown.space.prevent="openModule(item)"
+          >
+            <div class="module-inner">
+              <el-icon :size="22" class="module-icon"><MenuIcon :name="item.icon" /></el-icon>
+              <div class="module-text">
+                <div class="module-title">
+                  <span class="module-title-text">{{ menuTitle(item) }}</span>
+                  <el-tag
+                    v-if="isLocked(item)"
+                    class="module-locked-tag"
+                    size="small"
+                    type="info"
+                    effect="plain"
+                  >
+                    {{ t('menu.needAuth') }}
+                  </el-tag>
+                </div>
+                <div class="module-path">{{ item.path }}</div>
               </div>
-              <div class="module-path">{{ item.path }}</div>
             </div>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
-    <el-empty v-else :description="t('portal.noModules')" :image-size="64" />
+          </el-card>
+        </el-col>
+      </el-row>
+      <el-empty v-else :description="t('portal.noModules')" :image-size="64" />
+    </RxSkeleton>
   </div>
 </template>
 
@@ -124,6 +283,35 @@ function openModule(item) {
 
 .scope-tag {
   margin-right: 4px;
+}
+
+.stat-card__inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.stat-card__icon {
+  flex-shrink: 0;
+  color: var(--app-primary);
+}
+
+.stat-card__text {
+  min-width: 0;
+}
+
+.stat-card__label {
+  font-size: var(--app-font-sm);
+  color: var(--app-text-secondary);
+}
+
+.stat-card__value {
+  margin-top: 2px;
+  font-size: var(--app-font-xl);
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--app-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .module-card {

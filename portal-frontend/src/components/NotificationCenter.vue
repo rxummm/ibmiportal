@@ -9,6 +9,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '../api/notifications'
+import { useNotificationStream } from '../composables/useNotificationStream'
 import { formatDateTime } from '../utils/format'
 
 const router = useRouter()
@@ -156,6 +157,32 @@ async function handleMarkAll() {
     markingAll.value = false
   }
 }
+
+/* ---------------- SSE 实时通知 ---------------- */
+function handleStreamUnread(count) {
+  unreadCount.value = count
+}
+
+/** 新通知插到列表顶部，按 id 去重，避免重置已加载的分页。 */
+function prependNotification(item) {
+  if (item.id !== undefined && item.id !== null) {
+    if (items.value.some((entry) => entry.id === item.id)) return
+  }
+  items.value = [item, ...items.value]
+  total.value += 1
+}
+
+function handleStreamNotification(raw) {
+  const item = normalizeItem(raw)
+  if (!item.read) unreadCount.value += 1
+  if (panelVisible.value) prependNotification(item)
+}
+
+useNotificationStream({
+  onUnread: handleStreamUnread,
+  onNotification: handleStreamNotification,
+  onPoll: loadUnreadCount,
+})
 
 onMounted(loadUnreadCount)
 </script>

@@ -5,9 +5,12 @@ import { onActivated, onMounted, ref, watch } from 'vue'
 defineOptions({ name: 'query' })
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { Search } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useSessionStore } from '../stores/session'
 import { fetchLibraries, fetchTables } from '../api/data'
+import { useSavedFilters } from '../composables/useSavedFilters'
+import QueryBar from '../components/QueryBar.vue'
+import SavedFilterBar from '../components/SavedFilterBar.vue'
 import TableDataPanel from '../components/TableDataPanel.vue'
 
 const { t } = useI18n()
@@ -30,6 +33,57 @@ const submitted = ref(false)
 const queryKey = ref(0)
 const quickTerm = ref('')
 const quickFilterCount = ref({ shown: 0, total: 0 })
+
+/* ---------------- 保存的筛选视图 ---------------- */
+const { views: savedViews, save: saveView, remove: removeView } = useSavedFilters('query')
+const appliedViewId = ref('')
+
+function syncAppliedView() {
+  const view = savedViews.value.find((item) => item.id === appliedViewId.value)
+  if (!view) return
+  if (view.payload?.library !== library.value || view.payload?.table !== table.value) {
+    appliedViewId.value = ''
+  }
+}
+
+function handleSaveView(name) {
+  const view = saveView(name, { library: library.value, table: table.value })
+  if (view) appliedViewId.value = view.id
+  ElMessage.success(t('savedFilters.saved'))
+}
+
+/** 应用视图：先恢复库（并重新加载表），再恢复表并执行查询。 */
+async function handleApplyView(view) {
+  const payload = view.payload || {}
+  library.value = payload.library || ''
+  table.value = ''
+  submitted.value = false
+  page.value = 0
+  quickTerm.value = ''
+  if (library.value) await loadTables(library.value)
+  if (payload.table) table.value = payload.table
+  appliedViewId.value = view.id
+  if (library.value && table.value) runQuery()
+}
+
+async function handleRemoveView(view) {
+  try {
+    await ElMessageBox.confirm(
+      t('savedFilters.deleteConfirm', { name: view.name }),
+      t('savedFilters.deleteTitle'),
+      {
+        type: 'warning',
+        confirmButtonText: t('savedFilters.delete'),
+        cancelButtonText: t('common.cancel'),
+      },
+    )
+  } catch {
+    return
+  }
+  removeView(view.id)
+  if (appliedViewId.value === view.id) appliedViewId.value = ''
+  ElMessage.success(t('savedFilters.deleted'))
+}
 
 /* ---------------- URL query 同步 ---------------- */
 function queryString(value) {
@@ -126,6 +180,7 @@ function handleTableChange() {
 
 function runQuery() {
   if (!library.value || !table.value) return
+  syncAppliedView()
   submitted.value = true
   queryKey.value += 1
 }
@@ -139,6 +194,7 @@ function handleReset() {
   page.value = 0
   size.value = DEFAULT_SIZE
   quickTerm.value = ''
+  appliedViewId.value = ''
   router.replace({ query: {} })
 }
 
@@ -156,7 +212,13 @@ onActivated(syncUrl)
 <template>
   <div class="page-container">
     <el-card shadow="never">
-      <div class="search-bar">
+      <QueryBar
+        v-model="quickTerm"
+        :placeholder="t('table.quickFilterPlaceholder')"
+        :search-disabled="!library || !table"
+        @search="runQuery"
+        @reset="handleReset"
+      >
         <el-select
           v-model="library"
           :loading="loadingLibraries"
@@ -182,30 +244,20 @@ onActivated(syncUrl)
           <el-option v-for="name in tables" :key="name" :label="name" :value="name" />
         </el-select>
 
-        <el-button
-          type="primary"
-          :icon="Search"
-          :disabled="!library || !table"
-          @click="runQuery"
-        >
-          {{ t('query.submit') }}
-        </el-button>
-        <el-button plain @click="handleReset">{{ t('common.reset') }}</el-button>
-
-        <el-input
-          v-model="quickTerm"
-          :placeholder="t('table.quickFilterPlaceholder')"
-          :aria-label="t('table.quickFilter')"
-          clearable
-        >
-          <template #prefix>
-            <el-icon><Search /></el-icon>
-          </template>
-        </el-input>
-        <span v-if="quickTerm" class="quick-filter-count">
-          {{ t('table.quickFilterCount', quickFilterCount) }}
-        </span>
-      </div>
+        <template #right>
+          <SavedFilterBar
+            v-model="appliedViewId"
+            :views="savedViews"
+            :save-disabled="!library || !table"
+            @save="handleSaveView"
+            @apply="handleApplyView"
+            @remove="handleRemoveView"
+          />
+          <span v-if="quickTerm" class="quick-filter-count">
+            {{ t('table.quickFilterCount', quickFilterCount) }}
+          </span>
+        </template>
+      </QueryBar>
 
       <TableDataPanel
         v-if="submitted && library && table"

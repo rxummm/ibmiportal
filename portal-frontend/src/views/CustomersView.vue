@@ -9,6 +9,7 @@ import { useSessionStore } from '../stores/session'
 import { MENU_LEVEL, useMenuStore } from '../stores/menu'
 import { fetchCustomers } from '../api/data'
 import RecordTable from '../components/RecordTable.vue'
+import TimeText from '../components/TimeText.vue'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -58,7 +59,11 @@ function load(page, size) {
         </template>
       </el-result>
 
-      <RecordTable v-else :load="load" label-namespace="customers" />
+      <RecordTable v-else :load="load" label-namespace="customers">
+        <template #cell-createdAt="{ value }">
+          <TimeText :value="value" />
+        </template>
+      </RecordTable>
     </el-card>
   </div>
 </template>

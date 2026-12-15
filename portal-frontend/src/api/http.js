@@ -26,6 +26,10 @@ http.interceptors.response.use(
   // 文件下载（blob）需要读取 Content-Disposition 等响应头，因此保留完整响应。
   (response) => (response.config?.responseType === 'blob' ? response : response.data),
   (error) => {
+    // 主动取消的请求（AbortController）不是错误：不提示，也不触发 401 处理。
+    if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
+      return Promise.reject(error)
+    }
     const status = error.response?.status
     const config = error.config || {}
     const message =

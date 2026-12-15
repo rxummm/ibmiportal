@@ -7,6 +7,8 @@
     "reload": "Reload",
     "cancel": "Cancel",
     "confirm": "OK",
+    "delete": "Delete",
+    "deleteTitle": "Delete confirmation",
     "back": "Back",
     "empty": "No data",
     "none": "None",
@@ -17,7 +19,8 @@
     "pageNotFoundSubtitle": "The page you are looking for does not exist.",
     "backToHome": "Back to home",
     "noPermission": "You do not have permission to view this page",
-    "loginAgain": "Sign in again"
+    "loginAgain": "Sign in again",
+    "close": "Close"
   },
   "header": {
     "home": "Home",
@@ -38,10 +41,24 @@
     "currentServer": "Current server",
     "loginServer": "Sign-in server",
     "user": "Current user",
+    "profile": "Profile",
     "password": "Change password",
     "logout": "Sign out",
     "logoutTitle": "Sign out",
-    "logoutConfirm": "You will need to sign in again. Sign out now?"
+    "logoutConfirm": "You will need to sign in again. Sign out now?",
+    "sessionRemaining": "Session expires in {time}",
+    "sessionExpired": "Your session has expired. Please sign in again."
+  },
+  "commandPalette": {
+    "open": "Open command palette",
+    "title": "Command palette",
+    "placeholder": "Search menus, pages or servers…",
+    "groupMenu": "Menus",
+    "groupPage": "Pages",
+    "groupServer": "Servers",
+    "currentServer": "Current",
+    "empty": "No matching results",
+    "hint": "↑↓ to navigate, Enter to open, Esc to close"
   },
   "menu": {
     "login": "Sign in",
@@ -53,6 +70,9 @@
     "calendar": "Calendar",
     "password": "Change password",
     "access": "Request menu access",
+    "monitor": "System monitor",
+    "help": "Help",
+    "about": "About",
     "forbidden": "Forbidden",
     "notFound": "Page not found",
     "serverError": "Server error",
@@ -136,7 +156,23 @@
     "loadMore": "Load more",
     "quickFilterPlaceholder": "Filter loaded rows…",
     "quickFilter": "Quick filter",
-    "quickFilterCount": "Showing {shown} of {total}"
+    "quickFilterCount": "Showing {shown} of {total}",
+    "density": "Row density",
+    "densityCompact": "Compact",
+    "densityDefault": "Default",
+    "densityComfortable": "Comfortable"
+  },
+  "savedFilters": {
+    "title": "Saved filters",
+    "placeholder": "Select a saved filter",
+    "save": "Save current filter",
+    "name": "View name",
+    "namePlaceholder": "Enter a name",
+    "saved": "Filter saved",
+    "deleted": "Filter deleted",
+    "delete": "Delete filter",
+    "deleteTitle": "Delete filter",
+    "deleteConfirm": "Delete the saved filter \"{name}\"?"
   },
   "orders": {
     "unavailable": "Orders are not available",
@@ -186,7 +222,39 @@
     "exportSuccess": "Excel exported",
     "importExcel": "Import Excel",
     "importInvalidFile": "Only .xlsx files are supported",
-    "importResult": "Import finished: {imported} succeeded, {failed} failed"
+    "importResult": "Import finished: {imported} succeeded, {failed} failed",
+    "emptyFiltered": "No orders match the current filters. Try clearing them.",
+    "emptyNoData": "No orders yet. Refresh to try again.",
+    "clearFilters": "Clear filters",
+    "readOnlyHint": "You can view orders but cannot edit or delete them. Request access to make changes.",
+    "requestAccess": "Request access",
+    "downloadTemplate": "Import template",
+    "templateDownloaded": "Import template downloaded",
+    "importErrorRow": "Row",
+    "importErrorReason": "Reason",
+    "importErrorsExported": "Exported {count} failed rows",
+    "history": "Edit history",
+    "historyEmpty": "No edit history",
+    "historyUnavailable": "This server does not provide the edit history endpoint",
+    "historyFailed": "Failed to load the edit history",
+    "historyOperator": "By {name}",
+    "historyChanged": "Order changed",
+    "attachments": "Attachments",
+    "uploadAttachment": "Upload attachment",
+    "attachmentName": "File name",
+    "attachmentSize": "Size",
+    "attachmentUploadedAt": "Uploaded at",
+    "attachmentEmpty": "No attachments",
+    "attachmentUploadSuccess": "Attachment uploaded",
+    "attachmentDeleteTitle": "Delete attachment",
+    "attachmentDeleteConfirm": "Delete attachment \"{name}\"?",
+    "attachmentDeleteSuccess": "Attachment deleted",
+    "attachmentUnavailable": "This server does not provide the attachment endpoint",
+    "attachmentFailed": "Failed to load attachments",
+    "downloadAttachment": "Download attachment",
+    "previewAttachment": "Preview attachment",
+    "openInNewWindow": "Open in new window",
+    "deleteAttachment": "Delete attachment"
   },
   "customers": {
     "unavailable": "Customers are not available",
@@ -249,7 +317,32 @@
     "notSyncedMonth": "This month has not been synced to IBM i",
     "lastSyncedAt": "Last synced: {time}",
     "loadFailed": "Failed to load the calendar",
-    "retry": "Retry"
+    "retry": "Retry",
+    "viewMonth": "Month",
+    "viewWeek": "Week",
+    "viewList": "Agenda",
+    "prevWeek": "Previous week",
+    "nextWeek": "Next week",
+    "thisWeek": "This week",
+    "weekRange": "{from} – {to}, {year}",
+    "exportIcs": "Export ICS",
+    "exportName": "Calendar {month}",
+    "exportSuccess": "ICS exported",
+    "exportEmpty": "No events to export this month",
+    "agendaEmpty": "No events this month",
+    "category": "Category",
+    "eventCategory": "Event category",
+    "categoryValue": {
+      "meeting": "Meeting",
+      "task": "Task",
+      "reminder": "Reminder",
+      "other": "Other"
+    },
+    "eventReminder": "Reminder time",
+    "reminderPlaceholder": "Select a reminder time (optional)",
+    "browserNotify": "Also send a browser notification",
+    "reminderAt": "Reminder: {time}",
+    "reminderTitle": "Calendar reminder"
   },
   "password": {
     "currentPassword": "Current password",
@@ -314,7 +407,17 @@
     "requestsEmpty": "No requests yet",
     "catalogLoadFailed": "Failed to load requestable menus",
     "grantedLoadFailed": "Failed to load granted menus",
-    "requestsLoadFailed": "Failed to load my requests"
+    "requestsLoadFailed": "Failed to load my requests",
+    "catalogEmptyHint": "No menus are available to request. You may already have all access, or an administrator needs to configure the ACL.",
+    "grantedEmptyHint": "You have no granted menu access yet. Request one from the catalog above.",
+    "requestsEmptyHint": "No requests yet. Submit one here when you hit a menu you cannot access.",
+    "progress": "Progress",
+    "stepSubmitted": "Submitted",
+    "stepReview": "Review",
+    "stepPending": "Pending",
+    "stepApproved": "Effective",
+    "stepRejected": "Rejected",
+    "stepCancelled": "Cancelled"
   },
   "tags": {
     "refresh": "Refresh",
@@ -336,10 +439,101 @@
     "unread": "Unread",
     "read": "Read"
   },
+  "dashboard": {
+    "title": "Overview",
+    "orders": "Orders",
+    "customers": "Customers",
+    "syncedDays": "Synced calendar days",
+    "orderStatus": "Order status distribution",
+    "orderStatusEmpty": "No order data",
+    "sampleHint": "Latest {size} orders"
+  },
+  "monitor": {
+    "refresh": "Refresh",
+    "system": {
+      "title": "System information",
+      "serverId": "Server",
+      "databaseProduct": "Database product",
+      "databaseVersion": "Database version",
+      "driver": "Driver",
+      "driverVersion": "Driver version",
+      "unavailable": "System information is unavailable",
+      "unavailableHint": "The portal backend does not expose /servers/<id>/ibmi/system, or you are not allowed to access it."
+    },
+    "resources": {
+      "title": "Libraries / tables",
+      "libraries": "Libraries",
+      "library": "Select library",
+      "tables": "Tables",
+      "loadFailed": "Failed to load libraries",
+      "tablesFailed": "Failed to load tables"
+    },
+    "totals": {
+      "title": "Business totals",
+      "orders": "Orders",
+      "customers": "Customers",
+      "loadFailed": "Failed to load business totals"
+    },
+    "calendar": {
+      "title": "Recent calendar sync",
+      "syncedDays": "Synced days this month",
+      "lastSyncedAt": "Last synced",
+      "never": "Never synced",
+      "workdays": "Workdays",
+      "weekends": "Weekends",
+      "holidays": "Holidays",
+      "loadFailed": "Failed to load calendar statistics"
+    }
+  },
+  "profile": {
+    "title": "Profile",
+    "username": "Username",
+    "server": "Server",
+    "expiresAt": "Session expires",
+    "scope": "Scope",
+    "permissions": "Button permissions",
+    "noPermissions": "No button-level permissions",
+    "myMenus": "My menus",
+    "noMenus": "No menus",
+    "close": "Close"
+  },
+  "help": {
+    "editorTitle": "Help content editor",
+    "intro": "Keep your own notes here. The content is stored in this browser.",
+    "storageHint": "Content is saved in browser localStorage and never uploaded to the server.",
+    "editorPlaceholder": "Enter help content…",
+    "save": "Save",
+    "saved": "Help content saved locally",
+    "reset": "Restore default",
+    "resetDone": "Local help content cleared"
+  },
+  "about": {
+    "description": "IBM i user portal frontend, built with Vue 3 and Element Plus.",
+    "version": "Version",
+    "mode": "Build mode",
+    "locale": "Locale",
+    "server": "Current server",
+    "user": "Current user",
+    "techStack": "Tech stack",
+    "note": "The information on this page is for local troubleshooting only and is never sent to the server."
+  },
   "forbidden": {
     "subtitle": "You do not have permission to view this page."
   },
   "serverError": {
     "subtitle": "Something went wrong on the server. Please try again later."
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "message": "Sorry, an error occurred while rendering this page. Reload it or try again later.",
+    "reload": "Reload",
+    "retry": "Try again",
+    "details": "Technical details"
+  },
+  "iconPicker": {
+    "placeholder": "Select icon",
+    "searchPlaceholder": "Search icons",
+    "empty": "No matching icons",
+    "clear": "Clear icon"
   }
 }

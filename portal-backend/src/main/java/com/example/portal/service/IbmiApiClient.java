@@ -56,8 +56,13 @@ public class IbmiApiClient {
         return exchange(HttpMethod.GET, base().path(API_PREFIX + "/user/auth/me"), token, null);
     }
 
-    public ResponseEntity<String> refresh(String token) {
-        return exchange(HttpMethod.POST, base().path(API_PREFIX + "/user/auth/refresh"), token, null);
+    /**
+     * Exchanges a refresh token for a new access + refresh token pair. The
+     * refresh token travels in the Authorization header, never in the URL.
+     */
+    public ResponseEntity<String> refreshToken(String refreshToken) {
+        return exchange(HttpMethod.POST, base().path(API_PREFIX + "/user/auth/refresh-token"),
+                refreshToken, null);
     }
 
     public ResponseEntity<String> menus(String token) {
@@ -126,6 +131,28 @@ public class IbmiApiClient {
         if (StringUtils.hasText(query)) {
             uri.query(query);
         }
+        return exchangeBytes(uri, token);
+    }
+
+    public ResponseEntity<byte[]> importTemplate(String serverId, String token) {
+        return exchangeBytes(server(serverId).pathSegment("orders", "import-template"), token);
+    }
+
+    public ResponseEntity<byte[]> downloadAttachment(String serverId, String orderId,
+                                                     String attachmentId, String token) {
+        return exchangeBytes(server(serverId).pathSegment("orders", orderId, "attachments", attachmentId), token);
+    }
+
+    public ResponseEntity<String> importOrders(String serverId, MultipartFile file, String token) {
+        return postMultipart(server(serverId).pathSegment("orders", "import"), file, token);
+    }
+
+    public ResponseEntity<String> uploadAttachment(String serverId, String orderId,
+                                                   MultipartFile file, String token) {
+        return postMultipart(server(serverId).pathSegment("orders", orderId, "attachments"), file, token);
+    }
+
+    private ResponseEntity<byte[]> exchangeBytes(UriComponentsBuilder uri, String token) {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(token);
         try {
@@ -140,7 +167,7 @@ public class IbmiApiClient {
         }
     }
 
-    public ResponseEntity<String> importOrders(String serverId, MultipartFile file, String token) {
+    private ResponseEntity<String> postMultipart(UriComponentsBuilder uri, MultipartFile file, String token) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         try {
             body.add("file", new ByteArrayResource(file.getBytes()) {
@@ -157,7 +184,7 @@ public class IbmiApiClient {
         headers.setBearerAuth(token);
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
         try {
-            return restTemplate.exchange(server(serverId).pathSegment("orders", "import").build().encode().toUri(),
+            return restTemplate.exchange(uri.build().encode().toUri(),
                     HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
         } catch (ResourceAccessException ex) {
             throw new UpstreamException(HttpStatus.BAD_GATEWAY, "UPSTREAM_UNAVAILABLE", "无法连接 IBM i API");

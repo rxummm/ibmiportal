@@ -7,7 +7,6 @@ import { useI18n } from 'vue-i18n'
 import { Back, Refresh } from '@element-plus/icons-vue'
 import { useSessionStore } from '../stores/session'
 import { fetchLibraries, fetchTables } from '../api/data'
-import PageHeader from '../components/PageHeader.vue'
 import TableDataPanel from '../components/TableDataPanel.vue'
 
 const { t } = useI18n()
@@ -170,7 +169,7 @@ onMounted(loadLibraries)
       <!-- 表数据 -->
       <TableDataPanel
         v-else
-        :key="panelKey"
+        :key="`${selectedLibrary}.${selectedTable}.${panelKey}`"
         :server-id="session.serverId"
         :library="selectedLibrary"
         :table="selectedTable"

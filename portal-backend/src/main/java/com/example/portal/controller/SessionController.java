@@ -27,6 +27,7 @@ import javax.validation.Valid;
 public class SessionController {
 
     private static final long DEFAULT_TTL_SECONDS = 1800;
+    private static final long DEFAULT_REFRESH_TTL_SECONDS = 604800;
 
     private final IbmiApiClient ibmiApiClient;
     private final SessionCookieService sessionCookieService;
@@ -55,6 +56,11 @@ public class SessionController {
 
         long expiresIn = login.getExpiresIn() > 0 ? login.getExpiresIn() : DEFAULT_TTL_SECONDS;
         sessionCookieService.writeToken(response, token, expiresIn);
+        if (StringUtils.hasText(login.getRefreshToken())) {
+            long refreshExpiresIn = login.getRefreshExpiresIn() > 0
+                    ? login.getRefreshExpiresIn() : DEFAULT_REFRESH_TTL_SECONDS;
+            sessionCookieService.writeRefreshToken(response, login.getRefreshToken(), refreshExpiresIn);
+        }
 
         return ResponseEntity.ok(new SessionInfo(
                 StringUtils.hasText(login.getUsername()) ? login.getUsername() : request.getUsername(),

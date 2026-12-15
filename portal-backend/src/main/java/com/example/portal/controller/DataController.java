@@ -2,7 +2,9 @@ package com.example.portal.controller;
 
 import com.example.portal.service.IbmiApiClient;
 import com.example.portal.service.SessionCookieService;
+import com.example.portal.exception.UpstreamException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -108,6 +110,90 @@ public class DataController {
                 .collect(java.util.stream.Collectors.joining("&"));
 
         ResponseEntity<byte[]> upstream = ibmiApiClient.exportOrders(serverId, query, token);
+        return binary(upstream);
+    }
+
+    @GetMapping("/orders/import-template")
+    public ResponseEntity<byte[]> importTemplate(@PathVariable String serverId, HttpServletRequest request) {
+        String token = sessionCookieService.requireToken(request);
+        return binary(ibmiApiClient.importTemplate(serverId, token));
+    }
+
+    @GetMapping("/orders/{orderId}/history")
+    public ResponseEntity<String> orderHistory(@PathVariable String serverId,
+                                               @PathVariable String orderId,
+                                               HttpServletRequest request) {
+        String token = sessionCookieService.requireToken(request);
+        return UpstreamResponses.passthrough(
+                ibmiApiClient.getPath(orderPath(serverId, orderId) + "/history", token));
+    }
+
+    @GetMapping("/orders/{orderId}/attachments")
+    public ResponseEntity<String> attachments(@PathVariable String serverId,
+                                              @PathVariable String orderId,
+                                              HttpServletRequest request) {
+        String token = sessionCookieService.requireToken(request);
+        return UpstreamResponses.passthrough(
+                ibmiApiClient.getPath(orderPath(serverId, orderId) + "/attachments", token));
+    }
+
+    @PostMapping(value = "/orders/{orderId}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<String> uploadAttachment(@PathVariable String serverId,
+                                                   @PathVariable String orderId,
+                                                   @RequestParam("file") MultipartFile file,
+                                                   HttpServletRequest request) {
+        String token = sessionCookieService.requireToken(request);
+        requireOrderId(orderId);
+        return UpstreamResponses.passthrough(
+                ibmiApiClient.uploadAttachment(serverId, orderId, file, token));
+    }
+
+    @GetMapping("/orders/{orderId}/attachments/{attachmentId}")
+    public ResponseEntity<byte[]> downloadAttachment(@PathVariable String serverId,
+                                                     @PathVariable String orderId,
+                                                     @PathVariable String attachmentId,
+                                                     HttpServletRequest request) {
+        String token = sessionCookieService.requireToken(request);
+        requireOrderId(orderId);
+        if (attachmentId == null || attachmentId.isBlank()) {
+            throw new UpstreamException(HttpStatus.BAD_REQUEST,
+                    "INVALID_REQUEST", "attachmentId 不能为空");
+        }
+        return binary(ibmiApiClient.downloadAttachment(serverId, orderId, attachmentId, token));
+    }
+
+    @DeleteMapping("/orders/{orderId}/attachments/{attachmentId}")
+    public ResponseEntity<String> deleteAttachment(@PathVariable String serverId,
+                                                   @PathVariable String orderId,
+                                                   @PathVariable String attachmentId,
+                                                   HttpServletRequest request) {
+        String token = sessionCookieService.requireToken(request);
+        requireOrderId(orderId);
+        if (attachmentId == null || attachmentId.isBlank()) {
+            throw new UpstreamException(HttpStatus.BAD_REQUEST,
+                    "INVALID_REQUEST", "attachmentId 不能为空");
+        }
+        return UpstreamResponses.passthrough(
+                ibmiApiClient.deletePath(orderPath(serverId, orderId) + "/attachments/" + attachmentId, token));
+    }
+
+    private String orderPath(String serverId, String orderId) {
+        requireOrderId(orderId);
+        return "/api/v1/servers/" + serverId + "/orders/" + orderId;
+    }
+
+    private void requireOrderId(String orderId) {
+        try {
+            if (Integer.parseInt(orderId) <= 0) {
+                throw new NumberFormatException();
+            }
+        } catch (NumberFormatException e) {
+            throw new UpstreamException(HttpStatus.BAD_REQUEST,
+                    "INVALID_REQUEST", "orderId 必须是正整数");
+        }
+    }
+
+    private ResponseEntity<byte[]> binary(ResponseEntity<byte[]> upstream) {
         HttpHeaders headers = new HttpHeaders();
         if (upstream.getHeaders().getContentType() != null) {
             headers.setContentType(upstream.getHeaders().getContentType());
