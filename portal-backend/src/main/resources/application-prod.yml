@@ -1,0 +1,13 @@
+# 生产 profile：java -jar portal-backend.jar --spring.profiles.active=prod
+portal:
+  cookie:
+    # HTTPS 下必须为 true；本地 HTTP 开发用默认的 false。
+    secure: true
+
+# 反向代理（IHS/nginx）终止 TLS 时，让应用识别原始协议与主机。
+server:
+  forward-headers-strategy: framework
+
+# 生产还需要通过环境变量覆盖：
+#   PORTAL_ALLOWED_ORIGINS / PORTAL_CORS_ALLOWED_ORIGINS （门户前端地址）
+#   IBMI_API_BASE_URL （API 地址）
