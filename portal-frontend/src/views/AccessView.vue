@@ -26,9 +26,11 @@ import { useTablePage } from '../composables/useTablePage'
 import { useTablePreferences } from '../composables/useTablePreferences'
 import { formDraftKey, useFormDraft } from '../composables/useFormDraft'
 import { focusFirstError } from '../utils/form'
+import { useFormFeedback } from '../composables/useFormFeedback'
 
 const { t, te } = useI18n()
 const router = useRouter()
+const { shake } = useFormFeedback()
 
 /* ---------------- 可申请菜单 ---------------- */
 const catalog = ref<AccessCatalogItem[]>([])
@@ -306,7 +308,8 @@ async function handleSubmit() {
   if (submitting.value || !formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) {
-    // 校验失败时把焦点移到第一个错误字段，键盘用户不必自己找。
+    // 校验失败时抖动提示并把焦点移到第一个错误字段，键盘用户不必自己找。
+    shake(formRef.value)
     focusFirstError(formRef.value)
     return
   }

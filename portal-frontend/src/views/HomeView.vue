@@ -16,6 +16,7 @@ import { formatDateTime, splitScope } from '../utils/format'
 import type { MenuNode } from '../types/api'
 import MenuIcon from '../components/MenuIcon.vue'
 import RxSkeleton from '../components/RxSkeleton.vue'
+import CountUp from '../components/CountUp.vue'
 import EChart from '../components/EChart.vue'
 
 const { t, te, locale } = useI18n()
@@ -185,7 +186,10 @@ onMounted(loadDashboard)
               <el-icon :size="26" class="stat-card__icon"><Tickets /></el-icon>
               <div class="stat-card__text">
                 <div class="stat-card__label">{{ t('dashboard.orders') }}</div>
-                <div class="stat-card__value">{{ dashboard.orders ?? '-' }}</div>
+                <div class="stat-card__value">
+                  <CountUp v-if="dashboard.orders !== null" :value="dashboard.orders" />
+                  <span v-else>-</span>
+                </div>
               </div>
             </div>
           </el-card>
@@ -196,7 +200,10 @@ onMounted(loadDashboard)
               <el-icon :size="26" class="stat-card__icon"><User /></el-icon>
               <div class="stat-card__text">
                 <div class="stat-card__label">{{ t('dashboard.customers') }}</div>
-                <div class="stat-card__value">{{ dashboard.customers ?? '-' }}</div>
+                <div class="stat-card__value">
+                  <CountUp v-if="dashboard.customers !== null" :value="dashboard.customers" />
+                  <span v-else>-</span>
+                </div>
               </div>
             </div>
           </el-card>
@@ -207,7 +214,10 @@ onMounted(loadDashboard)
               <el-icon :size="26" class="stat-card__icon"><Calendar /></el-icon>
               <div class="stat-card__text">
                 <div class="stat-card__label">{{ t('dashboard.syncedDays') }}</div>
-                <div class="stat-card__value">{{ dashboard.syncedDays ?? '-' }}</div>
+                <div class="stat-card__value">
+                  <CountUp v-if="dashboard.syncedDays !== null" :value="dashboard.syncedDays" />
+                  <span v-else>-</span>
+                </div>
               </div>
             </div>
           </el-card>

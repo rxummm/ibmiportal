@@ -620,12 +620,14 @@ onBeforeUnmount(() => {
         @scroll="handleMainScroll"
       >
         <router-view v-slot="{ Component, route: currentRoute }">
-          <keep-alive :include="tagsStore.cachedViews" :max="20">
-            <component
-              :is="Component"
-              :key="`${currentRoute.path}-${tagsStore.refreshKeys[currentRoute.path] || 0}`"
-            />
-          </keep-alive>
+          <Transition name="page" mode="out-in">
+            <keep-alive :include="tagsStore.cachedViews" :max="20">
+              <component
+                :is="Component"
+                :key="`${currentRoute.path}-${tagsStore.refreshKeys[currentRoute.path] || 0}`"
+              />
+            </keep-alive>
+          </Transition>
         </router-view>
 
         <button
@@ -929,5 +931,19 @@ onBeforeUnmount(() => {
 .welcome-slide-leave-to {
   transform: translateX(120%);
   opacity: 0;
+}
+
+/* ---- 路由切换：淡入 + 轻微上移 ---- */
+.page-enter-active,
+.page-leave-active {
+  transition:
+    opacity var(--app-transition-base),
+    transform var(--app-transition-base);
+}
+
+.page-enter-from,
+.page-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
 }
 </style>

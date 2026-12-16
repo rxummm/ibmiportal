@@ -8,9 +8,11 @@ import { ElMessage } from 'element-plus'
 import { changePassword } from '../api/portal'
 import { formDraftKey, useFormDraft } from '../composables/useFormDraft'
 import { focusFirstError } from '../utils/form'
+import { useFormFeedback } from '../composables/useFormFeedback'
 
 const { t } = useI18n()
 const formRef = ref()
+const { shake } = useFormFeedback()
 const submitting = ref(false)
 
 const form = reactive({
@@ -51,6 +53,7 @@ async function handleSubmit() {
   if (submitting.value || !formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) {
+    shake(formRef.value)
     focusFirstError(formRef.value)
     return
   }

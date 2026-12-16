@@ -61,6 +61,20 @@
   transform: scale(0.94);
 }
 
+/* ---- 按钮按下反馈：全局按钮按下时轻微缩放 ---- */
+.el-button.el-button {
+  transition: all var(--app-transition-fast);
+}
+button {
+  transition: transform var(--app-transition-fast);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .el-button.el-button:not(.is-disabled):active,
+  button:not(:disabled):active {
+    transform: scale(0.98);
+  }
+}
+
 /* ---- 统一查询栏 ---- */
 .search-bar {
   display: flex;
@@ -175,7 +189,31 @@
   box-shadow: 0 0 10px var(--app-primary), 0 0 5px var(--app-primary);
 }
 
+/* ---- 表单校验失败的抖动反馈（由 useFormFeedback 添加 class） ---- */
+@keyframes form-feedback-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+.form-feedback-shake {
+  animation: form-feedback-shake 300ms ease-in-out;
+}
+
 /* ---- 尊重系统的减少动效偏好 ---- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  .form-feedback-shake { animation: none; }
 }

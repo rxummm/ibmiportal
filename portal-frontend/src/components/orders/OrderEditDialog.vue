@@ -8,12 +8,14 @@ import { useSessionStore } from '../../stores/session'
 import { DICTS } from '../../constants/dict'
 import { formDraftKey, useFormDraft } from '../../composables/useFormDraft'
 import { focusFirstError } from '../../utils/form'
+import { useFormFeedback } from '../../composables/useFormFeedback'
 
 // 订单编辑对话框：按订单号隔离草稿，保存后通知父级刷新列表。
 const emit = defineEmits<{ saved: [] }>()
 
 const { t, te } = useI18n()
 const session = useSessionStore()
+const { shake } = useFormFeedback()
 
 const editVisible = ref(false)
 const editSaving = ref(false)
@@ -92,6 +94,7 @@ async function handleEditSave(): Promise<void> {
   if (editSaving.value || !editFormRef.value) return
   const valid = await editFormRef.value.validate().catch(() => false)
   if (!valid) {
+    shake(editFormRef.value)
     focusFirstError(editFormRef.value)
     return
   }

@@ -10,6 +10,7 @@ import type { ServerOption } from '../api/portal'
 import { setLocale } from '../i18n'
 import ServerSelect from '../components/ServerSelect.vue'
 import { focusFirstError } from '../utils/form'
+import { useFormFeedback } from '../composables/useFormFeedback'
 
 const session = useSessionStore()
 const route = useRoute()
@@ -17,6 +18,7 @@ const router = useRouter()
 const { t, locale } = useI18n()
 
 const formRef = ref()
+const { shake } = useFormFeedback()
 const serverSelectRef = ref<{ focus: () => void } | null>(null)
 const submitting = ref(false)
 const capsLock = ref(false)
@@ -88,6 +90,7 @@ async function handleSubmit() {
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) {
+    shake(formRef.value)
     focusFirstError(formRef.value)
     return
   }

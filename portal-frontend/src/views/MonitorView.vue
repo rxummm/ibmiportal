@@ -18,6 +18,7 @@ import { formatDateTime } from '../utils/format'
 import { chartAxisColor, chartPalette, chartTextColor } from '../utils/chart'
 import EChart from '../components/EChart.vue'
 import RxSkeleton from '../components/RxSkeleton.vue'
+import CountUp from '../components/CountUp.vue'
 
 defineOptions({ name: 'monitor' })
 
@@ -279,7 +280,7 @@ onMounted(refreshAll)
           <template v-else>
             <div class="monitor-metric">
               <span class="monitor-metric__label">{{ t('monitor.resources.libraries') }}</span>
-              <span class="monitor-metric__value">{{ libraries.length }}</span>
+              <span class="monitor-metric__value"><CountUp :value="libraries.length" /></span>
             </div>
             <div class="monitor-select">
               <span class="monitor-metric__label">{{ t('monitor.resources.library') }}</span>
@@ -294,7 +295,7 @@ onMounted(refreshAll)
             <div class="monitor-metric">
               <span class="monitor-metric__label">{{ t('monitor.resources.tables') }}</span>
               <span v-loading="tablesLoading" class="monitor-metric__value">
-                {{ tables.length }}
+                <CountUp :value="tables.length" />
               </span>
             </div>
             <el-alert
@@ -324,10 +325,12 @@ onMounted(refreshAll)
           />
           <el-descriptions :column="2" border>
             <el-descriptions-item :label="t('monitor.totals.orders')">
-              {{ totals.orders ?? '-' }}
+              <CountUp v-if="totals.orders !== null" :value="totals.orders" />
+              <span v-else>-</span>
             </el-descriptions-item>
             <el-descriptions-item :label="t('monitor.totals.customers')">
-              {{ totals.customers ?? '-' }}
+              <CountUp v-if="totals.customers !== null" :value="totals.customers" />
+              <span v-else>-</span>
             </el-descriptions-item>
           </el-descriptions>
         </el-card>
@@ -349,7 +352,7 @@ onMounted(refreshAll)
             <div class="monitor-metrics">
               <div class="monitor-metric">
                 <span class="monitor-metric__label">{{ t('monitor.calendar.syncedDays') }}</span>
-                <span class="monitor-metric__value">{{ syncedDays }}</span>
+                <span class="monitor-metric__value"><CountUp :value="syncedDays" /></span>
               </div>
               <div class="monitor-metric">
                 <span class="monitor-metric__label">{{ t('monitor.calendar.lastSyncedAt') }}</span>
